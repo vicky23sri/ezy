@@ -102,7 +102,52 @@ impl Parser {
         let name = self.ident("a name after `state`")?;
         self.expect(Token::Assign, "`=` and a starting value")?;
         let value = self.expr()?;
-        Ok(State { load: None, name, value, pos })
+        let of = self.item_type()?;
+        if of.is_some() && !matches!(&value, Expr::List(items, _) if items.is_empty()) {
+            return Err(Error::new(pos, "`as` describes an empty list, as in `state users = [] as {name}`"));
+        }
+        Ok(State { load: None, of, name, value, pos })
+    }
+
+    /// An optional `as numbers` or `as {name, age: number}`.
+    fn item_type(&mut self) -> Result<Option<Item>, Error> {
+        if !matches!(self.peek(), Token::Ident(word) if word == "as") {
+            return Ok(None);
+        }
+        self.next();
+        let pos = self.pos();
+        match self.next() {
+            Token::Ident(word) if word == "numbers" => Ok(Some(Item::Number)),
+            Token::LBrace => {
+                let mut fields: Vec<Field> = Vec::new();
+                while *self.peek() != Token::RBrace {
+                    let pos = self.pos();
+                    let name = self.ident("a field name")?;
+                    let mut number = false;
+                    if *self.peek() == Token::Colon {
+                        self.next();
+                        number = match self.ident("`text` or `number`")?.as_str() {
+                            "text" => false,
+                            "number" => true,
+                            _ => return Err(Error::new(pos, "a field is `text` or `number`")),
+                        };
+                    }
+                    if fields.iter().any(|f| f.name == name) {
+                        return Err(Error::new(pos, format!("`{name}` is listed twice")));
+                    }
+                    fields.push(Field { name, number });
+                    if *self.peek() != Token::RBrace {
+                        self.expect(Token::Comma, "`,` or `}`")?;
+                    }
+                }
+                self.next();
+                if fields.is_empty() {
+                    return Err(Error::new(pos, "a record needs at least one field"));
+                }
+                Ok(Some(Item::Record(fields)))
+            }
+            _ => Err(Error::new(pos, "write `as numbers` or `as {name, age: number}`")),
+        }
     }
 
     /// What follows the word `load`: a list that starts empty and is fetched.
@@ -114,16 +159,8 @@ impl Parser {
         let Token::Str(url) = self.next() else {
             return Err(Error::new(at, "expected an address in quotes, like \"users.json\""));
         };
-        let mut numbers = false;
-        if matches!(self.peek(), Token::Ident(word) if word == "as") {
-            self.next();
-            let at = self.pos();
-            if self.ident("`numbers` after `as`")? != "numbers" {
-                return Err(Error::new(at, "only `as numbers` is supported"));
-            }
-            numbers = true;
-        }
-        Ok(State { load: Some(Load { url, numbers }), name, value: Expr::List(Vec::new(), pos), pos })
+        let of = self.item_type()?;
+        Ok(State { load: Some(url), of, name, value: Expr::List(Vec::new(), pos), pos })
     }
 
     /// What follows the word `component`.
@@ -567,7 +604,40 @@ impl Parser {
         match self.next() {
             Token::Number(n) => Ok(Expr::Number(n)),
             Token::Str(s) => Ok(Expr::Str(s)),
-            Token::Ident(name) => Ok(Expr::Name(name, pos)),
+            Token::Ident(name) => {
+                let value = Expr::Name(name, pos);
+                if *self.peek() != Token::Dot {
+                    return Ok(value);
+                }
+                self.next();
+                let at = self.pos();
+                let field = self.ident("a field name after `.`")?;
+                Ok(Expr::Field(Box::new(value), field, at))
+            }
+            Token::LBrace => {
+                let mut fields: Vec<(String, Expr)> = Vec::new();
+                while *self.peek() != Token::RBrace {
+                    let at = self.pos();
+                    let name = self.ident("a field name")?;
+                    self.expect(Token::Colon, "`:` after the field name")?;
+                    // Checked before recursing, so `{a:{a:{...` cannot overflow the stack.
+                    if matches!(self.peek(), Token::LBrace | Token::LBracket) {
+                        return Err(Error::new(self.pos(), "a field holds a number or text"));
+                    }
+                    if fields.iter().any(|(n, _)| *n == name) {
+                        return Err(Error::new(at, format!("`{name}` is listed twice")));
+                    }
+                    fields.push((name, self.expr()?));
+                    if *self.peek() != Token::RBrace {
+                        self.expect(Token::Comma, "`,` or `}`")?;
+                    }
+                }
+                self.next();
+                if fields.is_empty() {
+                    return Err(Error::new(pos, "a record needs at least one field"));
+                }
+                Ok(Expr::Record(fields, pos))
+            }
             Token::LBracket => {
                 let mut items = Vec::new();
                 while *self.peek() != Token::RBracket {

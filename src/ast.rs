@@ -15,8 +15,10 @@ pub struct App {
 
 #[derive(Debug, Clone)]
 pub struct State {
-    /// Set by `load name = "url"`.
-    pub load: Option<Load>,
+    /// The address, for `load name = "url"`.
+    pub load: Option<String>,
+    /// What `as ...` says an empty list will hold.
+    pub of: Option<Item>,
     pub name: String,
     pub value: Expr,
     pub pos: Pos,
@@ -30,6 +32,10 @@ pub enum Expr {
     Binary(Box<Expr>, Op, Box<Expr>, Pos),
     Negate(Box<Expr>, Pos),
     List(Vec<Expr>, Pos),
+    /// `{name: "Ann", age: 30}`
+    Record(Vec<(String, Expr)>, Pos),
+    /// `user.name`
+    Field(Box<Expr>, String, Pos),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -170,8 +176,15 @@ impl App {
 }
 
 #[derive(Debug, Clone)]
-pub struct Load {
-    pub url: String,
-    /// `as numbers`; otherwise the list holds text.
-    pub numbers: bool,
+pub enum Item {
+    Text,
+    Number,
+    Record(Vec<Field>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    pub name: String,
+    /// Otherwise it holds text.
+    pub number: bool,
 }

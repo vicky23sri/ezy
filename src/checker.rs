@@ -1,5 +1,6 @@
 //! Finds unknown names and number/text mix-ups before any code is written.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
@@ -9,6 +10,8 @@ use crate::error::{Error, Pos};
 enum Scalar {
     Number,
     Text,
+    /// An index into `Names::shapes`.
+    Record(usize),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,7 +25,24 @@ enum Type {
 const NUMBER: Type = Type::One(Scalar::Number);
 const TEXT: Type = Type::One(Scalar::Text);
 
-type Names = HashMap<String, Type>;
+#[derive(Default)]
+struct Names {
+    types: HashMap<String, Type>,
+    /// Each different set of record fields, sorted by name.
+    shapes: RefCell<Vec<Vec<Field>>>,
+}
+
+impl Names {
+    fn record(&self, mut fields: Vec<Field>) -> Scalar {
+        fields.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut shapes = self.shapes.borrow_mut();
+        let index = shapes.iter().position(|s| *s == fields).unwrap_or_else(|| {
+            shapes.push(fields);
+            shapes.len() - 1
+        });
+        Scalar::Record(index)
+    }
+}
 
 /// The kind of every state, which the code generator needs.
 #[derive(Default)]
@@ -34,9 +54,12 @@ pub struct Kinds {
 fn declare(state: &State, names: &mut Names, kinds: &mut Kinds) -> Result<(), Error> {
     // A starting value may use only what is declared above it.
     let kind = match type_of(&state.value, names)? {
-        Type::Empty if state.load.as_ref().is_some_and(|l| l.numbers) => Type::List(Scalar::Number),
-        // An empty starting list holds text.
-        Type::Empty => Type::List(Scalar::Text),
+        // An empty starting list holds text, unless `as` says otherwise.
+        Type::Empty => Type::List(match &state.of {
+            None | Some(Item::Text) => Scalar::Text,
+            Some(Item::Number) => Scalar::Number,
+            Some(Item::Record(fields)) => names.record(fields.clone()),
+        }),
         kind => kind,
     };
     match kind {
@@ -44,7 +67,7 @@ fn declare(state: &State, names: &mut Names, kinds: &mut Kinds) -> Result<(), Er
         Type::List(_) => kinds.lists.insert(state.name.clone()),
         _ => false,
     };
-    if names.insert(state.name.clone(), kind).is_some() {
+    if names.types.insert(state.name.clone(), kind).is_some() {
         return Err(Error::new(state.pos, format!("`{}` is declared twice", state.name)));
     }
     Ok(())
@@ -52,7 +75,7 @@ fn declare(state: &State, names: &mut Names, kinds: &mut Kinds) -> Result<(), Er
 
 pub fn check(app: &App) -> Result<Kinds, Error> {
     let mut kinds = Kinds::default();
-    let mut names = Names::new();
+    let mut names = Names::default();
     for state in &app.states {
         declare(state, &mut names, &mut kinds)?;
     }
@@ -63,7 +86,7 @@ pub fn check(app: &App) -> Result<Kinds, Error> {
         }
     }
     check_animations(&app.view, &animations, false)?;
-    let mut states: HashSet<String> = names.keys().cloned().collect();
+    let mut states: HashSet<String> = names.types.keys().cloned().collect();
     check_nodes(&app.view, &mut names, &mut states, &mut kinds)?;
     Ok(kinds)
 }
@@ -110,7 +133,15 @@ fn check_nodes(nodes: &[Node], names: &mut Names, states: &mut HashSet<String>, 
                 check_nodes(body, names, states, kinds)?;
             }
             Node::Value(expr) => {
-                if !matches!(type_of(expr, names)?, Type::One(_)) {
+                let kind = type_of(expr, names)?;
+                if let Type::One(Scalar::Record(_)) = kind {
+                    let pos = match expr {
+                        Expr::Name(_, pos) | Expr::Record(_, pos) => *pos,
+                        _ => Pos { line: 1, col: 1, file: 0 },
+                    };
+                    return Err(Error::new(pos, "a record cannot be shown directly; pick a field, as in `user.name`"));
+                }
+                if !matches!(kind, Type::One(_)) {
                     let pos = match expr {
                         Expr::Name(_, pos) | Expr::List(_, pos) => *pos,
                         _ => Pos { line: 1, col: 1, file: 0 },
@@ -147,11 +178,11 @@ fn check_nodes(nodes: &[Node], names: &mut Names, states: &mut HashSet<String>, 
                 let Type::List(kind) = lookup(list, *list_pos, names)? else {
                     return Err(Error::new(*list_pos, format!("`{list}` is not a list")));
                 };
-                if names.insert(item.clone(), Type::One(kind)).is_some() {
+                if names.types.insert(item.clone(), Type::One(kind)).is_some() {
                     return Err(Error::new(*item_pos, format!("`{item}` is already used; pick another name")));
                 }
                 check_nodes(body, names, states, kinds)?;
-                names.remove(item);
+                names.types.remove(item);
             }
         }
     }
@@ -189,10 +220,14 @@ fn check_action(action: &Action, names: &Names, states: &HashSet<String>) -> Res
         (Assign::Set, a, b) if a == b => return Ok(()),
         (Assign::Set, Type::List(_), Type::Empty) => return Ok(()),
         (Assign::Set, _, _) => "cannot change a state between number, text and list",
+        // A record is removed by being the same one, which a new one never is.
+        (Assign::Sub, Type::List(Scalar::Record(_)), _) if !matches!(action.value, Expr::Name(..)) => {
+            "remove a record by its item name, as in `users -= user`"
+        }
         (Assign::Add | Assign::Sub, Type::List(a), Type::One(b)) if a == b => return Ok(()),
         (Assign::Add | Assign::Sub, Type::List(_), _) => "this list holds a different kind of item",
         (Assign::Add, Type::One(Scalar::Number), Type::One(Scalar::Number)) => return Ok(()),
-        (Assign::Add, Type::One(Scalar::Text), Type::One(_)) => return Ok(()),
+        (Assign::Add, Type::One(Scalar::Text), Type::One(Scalar::Text | Scalar::Number)) => return Ok(()),
         (Assign::Add, _, _) => "these cannot be added",
         (Assign::Emit, _, _) => "`emit` works only inside a component",
         (Assign::Sub, a, b) if a == NUMBER && b == NUMBER => return Ok(()),
@@ -203,6 +238,7 @@ fn check_action(action: &Action, names: &Names, states: &HashSet<String>) -> Res
 
 fn lookup(name: &str, pos: Pos, names: &Names) -> Result<Type, Error> {
     names
+        .types
         .get(name)
         .copied()
         .ok_or_else(|| Error::new(pos, format!("unknown name `{name}` (declare it with `state {name} = ...`)")))
@@ -218,6 +254,9 @@ fn type_of(expr: &Expr, names: &Names) -> Result<Type, Error> {
             _ => Err(Error::new(*pos, "`-` works only on numbers")),
         },
         Expr::Binary(left, op, right, pos) => match (type_of(left, names)?, type_of(right, names)?, op) {
+            (Type::One(Scalar::Record(_)), _, _) | (_, Type::One(Scalar::Record(_)), _) => {
+                Err(Error::new(*pos, "use a field of the record, as in `user.name`"))
+            }
             (Type::One(a), Type::One(b), Op::Eq | Op::Ne) if a == b => Ok(NUMBER),
             (_, _, Op::Eq | Op::Ne) => Err(Error::new(*pos, "`==` and `!=` compare two numbers or two texts")),
             (a, b, Op::Lt | Op::Gt | Op::Le | Op::Ge) if a != NUMBER || b != NUMBER => {
@@ -227,6 +266,27 @@ fn type_of(expr: &Expr, names: &Names) -> Result<Type, Error> {
             (Type::One(_), Type::One(_), Op::Add) => Ok(TEXT),
             _ => Err(Error::new(*pos, "these cannot be combined")),
         },
+        Expr::Record(fields, pos) => {
+            let mut shape = Vec::new();
+            for (name, value) in fields {
+                let number = match type_of(value, names)? {
+                    Type::One(Scalar::Number) => true,
+                    Type::One(Scalar::Text) => false,
+                    _ => return Err(Error::new(*pos, "a field holds a number or text")),
+                };
+                shape.push(Field { name: name.clone(), number });
+            }
+            Ok(Type::One(names.record(shape)))
+        }
+        Expr::Field(record, field, pos) => {
+            let Type::One(Scalar::Record(shape)) = type_of(record, names)? else {
+                return Err(Error::new(*pos, format!("there is no field `{field}` here, because this is not a record")));
+            };
+            match names.shapes.borrow()[shape].iter().find(|f| f.name == *field) {
+                Some(found) => Ok(if found.number { NUMBER } else { TEXT }),
+                None => Err(Error::new(*pos, format!("this record has no field `{field}`"))),
+            }
+        }
         Expr::List(items, pos) => {
             let mut kind = None;
             for item in items {

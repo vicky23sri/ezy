@@ -21,6 +21,7 @@ pub enum Token {
     Plus,
     Minus,
     Colon,
+    Dot,
     Percent,
     Comma,
     LParen,
@@ -229,6 +230,7 @@ impl Lexer {
                 }
                 '-' => Token::Minus,
                 ':' => Token::Colon,
+                '.' => Token::Dot,
                 '%' => Token::Percent,
                 ',' => Token::Comma,
                 '(' => Token::LParen,

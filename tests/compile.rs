@@ -273,7 +273,7 @@ fn comparisons() {
 #[test]
 fn load_and_public_files() {
     let js = compile("load names = \"names.json\" load n = \"n.json\" as numbers view { {#each n as x} <p on:click={n += x}>{x}</p> {/each} }").unwrap();
-    assert!(js.contains("fill(\"names.json\", \"string\"") && js.contains("fill(\"n.json\", \"number\""), "{js}");
+    assert!(js.contains("fill(\"names.json\", (x) => typeof x === \"string\"") && js.contains("fill(\"n.json\", (x) => typeof x === \"number\""), "{js}");
     assert!(js.contains("s_n = [...s_n, s_x]"), "{js}");
     assert!(error("load a = 5 view { }").contains("address in quotes"));
 
@@ -294,4 +294,23 @@ fn load_and_public_files() {
         assert_eq!(get("/link.txt").status, "404 Not Found");
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn records() {
+    let js = compile("component Row(user) { view { <li>{user.name}</li> } } load users = \"u.json\" as {name, age: number} state draft = \"\" view { {#each users as user} <Row user={user} /> <b on:click={users -= user}>{user.age + 1}</b> {/each} <p on:click={users += {age: 1, name: draft}}></p> }").unwrap();
+    assert!(js.contains("s_user[\"name\"]") && js.contains("typeof x[\"age\"] === \"number\""), "{js}");
+    assert!(js.contains("[\"name\"]: s_draft"), "{js}");
+    let list = "state u = [{name: \"a\"}] ";
+    assert!(error(&format!("{list}view {{ {{#each u as x}} {{x}} {{/each}} }}")).contains("pick a field"));
+    assert!(error(&format!("{list}view {{ {{#each u as x}} {{x.age}} {{/each}} }}")).contains("no field `age`"));
+    assert!(error(&format!("{list}view {{ <p on:click={{u += {{name: 1}}}}></p> }}")).contains("different kind of item"));
+    assert!(error(&format!("{list}view {{ <p on:click={{u -= {{name: \"a\"}}}}></p> }}")).contains("by its item name"));
+    assert!(error("state a = \"x\" view { {a.name} }").contains("not a record"));
+    assert!(error("state a = 1 as {name} view { }").contains("empty list"));
+    let source = "state u = [] as {name, n: number} view { <p on:click={u += {name: \"a\", n: 1}}>x</p> {#each u as x} {x.name} {/each} }";
+    assert!(compile(source).is_ok());
+    for end in 0..source.len() {
+        let _ = compile(&source[..end]);
+    }
 }

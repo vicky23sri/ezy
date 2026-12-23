@@ -191,7 +191,7 @@ impl<'a> Expander<'a> {
             if scope.names.insert(state.name.clone(), Expr::Name(renamed.clone(), state.pos)).is_some() {
                 return Err(Error::new(state.pos, format!("`{}` is declared twice", state.name)));
             }
-            states.push(State { load: None, name: renamed, value, pos: state.pos });
+            states.push(State { load: None, of: state.of.clone(), name: renamed, value, pos: state.pos });
         }
 
         self.inside.push(component.name.as_str());
@@ -228,6 +228,11 @@ fn expr(value: &Expr, scope: Option<&Scope>) -> Result<Expr, Error> {
             Expr::Binary(Box::new(expr(left, scope)?), *op, Box::new(expr(right, scope)?), *pos)
         }
         Expr::List(items, pos) => Expr::List(items.iter().map(|i| expr(i, scope)).collect::<Result<_, _>>()?, *pos),
+        Expr::Record(fields, pos) => {
+            let fields = fields.iter().map(|(n, v)| Ok((n.clone(), expr(v, scope)?))).collect::<Result<_, Error>>()?;
+            Expr::Record(fields, *pos)
+        }
+        Expr::Field(record, name, pos) => Expr::Field(Box::new(expr(record, scope)?), name.clone(), *pos),
     })
 }
 

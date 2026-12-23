@@ -48,12 +48,29 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
     load fruits = "fruits.json"
     load scores = "scores.json" as numbers
 
-- The server must answer with a JSON list of text, or of numbers for `as numbers`.
+- The server must answer with a JSON list: of text, of numbers for `as numbers`, or of records for
+  `as {name, age: number}`. Each record needs those fields, and may have others.
 - The list is empty until it arrives. If loading fails it stays empty, and the browser console says why.
 - Put your own files in a `public` folder beside the main `.ezy` file. `ezy dev` serves them and
   `ezy build` copies them into `dist/`. Refresh the page after changing one.
 - Loading needs a server, so it does not work when `dist/index.html` is opened as a file.
 - Another website's address works only if that site allows it (CORS).
+
+### Records
+
+    load users = "users.json" as {name, age: number}
+    state team = [] as {name, age: number}
+
+    view {
+      {#each users as user}
+        <p on:click={team += user}>{user.name}, {user.age}</p>
+      {/each}
+      <button on:click={team += {name: "Ann", age: 30}}>Add Ann</button>
+    }
+
+- A record holds text and numbers. Read a field with `.`, as in `user.name`.
+- Remove one with its item name: `users -= user`.
+- A field cannot be changed on its own.
 
 ### Components
 

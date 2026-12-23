@@ -1,0 +1,21 @@
+// Records from examples/public/users.json. Run it with `ezy dev`.
+load users = "users.json" as {name, email}
+state name = ""
+state email = ""
+
+view {
+  <h1>Users</h1>
+  <ul>
+    {#each users as user}
+      <li animate:slide leave:fade animate:move={0.3s}>
+        <b>{user.name}</b> {user.email}
+        <button on:click={users -= user}>Remove</button>
+      </li>
+    {/each}
+  </ul>
+  <input bind={name} placeholder="Name">
+  <input bind={email} placeholder="Email">
+  {#if name != ""}
+    <button on:click={users += {name: name, email: email}, name = "", email = ""}>Add</button>
+  {/if}
+}

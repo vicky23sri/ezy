@@ -25,13 +25,13 @@ function changed(name) {
   for (const update of [...(all ?? [])]) if (all.has(update)) update();
 }
 // Fetches a list, and leaves it empty if the answer is not one.
-async function fill(url, kind, set) {
+async function fill(url, fits, set) {
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`the server answered ${response.status}`);
     const items = await response.json();
-    if (!Array.isArray(items) || !items.every((x) => typeof x === kind)) {
-      throw new Error(`expected a list of ${kind}s`);
+    if (!Array.isArray(items) || !items.every(fits)) {
+      throw new Error("the list does not hold what `load` expects");
     }
     reflow(() => set(items));
     flush();
@@ -108,6 +108,13 @@ function when(owner, names, anchor, test, make) {
     }
   });
 }
+// Records are told apart by identity, so each needs a key of its own.
+const recordKeys = new WeakMap();
+function keyOf(item, count) {
+  if (typeof item !== "object") return JSON.stringify([item, count]);
+  if (!recordKeys.has(item)) recordKeys.set(item, []);
+  return (recordKeys.get(item)[count] ??= {});
+}
 // Items that are still in the list keep their elements.
 function each(owner, names, anchor, list, make) {
   let rows = new Map();
@@ -119,7 +126,7 @@ function each(owner, names, anchor, list, make) {
     for (const item of list()) {
       const count = seen.get(item) ?? 0;
       seen.set(item, count + 1);
-      const key = JSON.stringify([item, count]);
+      const key = keyOf(item, count);
       let row = rows.get(key);
       if (!row) {
         const place = fresh++;
@@ -192,10 +199,10 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
     out.js += "document.body.append(page);\nflush();\n";
     for state in &app.states {
         if let Some(load) = &state.load {
-            let kind = if load.numbers { "number" } else { "string" };
             out.js += &format!(
-                "fill({}, \"{kind}\", (items) => {{ s_{name} = items; changed({}); }});\n",
-                string(&load.url),
+                "fill({}, (x) => {}, (items) => {{ s_{name} = items; changed({}); }});\n",
+                string(load),
+                fits(state.of.as_ref()),
                 string(&state.name),
                 name = state.name
             );
@@ -406,6 +413,18 @@ impl Output {
     }
 }
 
+/// A test that one loaded item is what `load ... as` promises.
+fn fits(item: Option<&Item>) -> String {
+    match item {
+        None | Some(Item::Text) => "typeof x === \"string\"".into(),
+        Some(Item::Number) => "typeof x === \"number\"".into(),
+        Some(Item::Record(fields)) => fields.iter().fold("x !== null && typeof x === \"object\"".into(), |test: String, f| {
+            let kind = if f.number { "number" } else { "string" };
+            format!("{test} && typeof x[{}] === \"{kind}\"", string(&f.name))
+        }),
+    }
+}
+
 fn frames(keyframes: &Keyframes) -> String {
     let frames: Vec<String> = keyframes
         .frames
@@ -474,6 +493,8 @@ fn names_in(value: &Expr, names: &mut Vec<String>) {
             names_in(right, names);
         }
         Expr::List(items, _) => items.iter().for_each(|item| names_in(item, names)),
+        Expr::Record(fields, _) => fields.iter().for_each(|(_, value)| names_in(value, names)),
+        Expr::Field(record, _, _) => names_in(record, names),
         Expr::Number(_) | Expr::Str(_) => {}
     }
 }
@@ -508,6 +529,12 @@ fn expr(value: &Expr) -> String {
             format!("Number({left} {compare} {right})")
         }
         Expr::List(items, _) => format!("[{}]", items.iter().map(expr).collect::<Vec<_>>().join(", ")),
+        // Computed keys, so a field called `__proto__` is just a field.
+        Expr::Record(fields, _) => {
+            let fields: Vec<String> = fields.iter().map(|(n, v)| format!("[{}]: {}", string(n), expr(v))).collect();
+            format!("{{ {} }}", fields.join(", "))
+        }
+        Expr::Field(record, name, _) => format!("{}[{}]", expr(record), string(name)),
     }
 }
 
