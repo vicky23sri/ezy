@@ -217,6 +217,11 @@ fn type_of(expr: &Expr, names: &Names) -> Result<Type, Error> {
             _ => Err(Error::new(*pos, "`-` works only on numbers")),
         },
         Expr::Binary(left, op, right, pos) => match (type_of(left, names)?, type_of(right, names)?, op) {
+            (Type::One(a), Type::One(b), Op::Eq | Op::Ne) if a == b => Ok(NUMBER),
+            (_, _, Op::Eq | Op::Ne) => Err(Error::new(*pos, "`==` and `!=` compare two numbers or two texts")),
+            (a, b, Op::Lt | Op::Gt | Op::Le | Op::Ge) if a != NUMBER || b != NUMBER => {
+                Err(Error::new(*pos, "`<` and `>` compare numbers only"))
+            }
             (Type::One(Scalar::Number), Type::One(Scalar::Number), _) => Ok(NUMBER),
             (Type::One(_), Type::One(_), Op::Add) => Ok(TEXT),
             _ => Err(Error::new(*pos, "these cannot be combined")),

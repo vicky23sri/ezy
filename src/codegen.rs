@@ -466,8 +466,19 @@ fn expr(value: &Expr) -> String {
         Expr::Name(name, _) => format!("s_{name}"),
         Expr::Negate(inner, _) => format!("(-{})", expr(inner)),
         Expr::Binary(left, op, right, _) => {
-            let op = if *op == Op::Add { "+" } else { "-" };
-            format!("({} {op} {})", expr(left), expr(right))
+            let (left, right) = (expr(left), expr(right));
+            let compare = match op {
+                Op::Add => return format!("({left} + {right})"),
+                Op::Sub => return format!("({left} - {right})"),
+                Op::Eq => "===",
+                Op::Ne => "!==",
+                Op::Lt => "<",
+                Op::Gt => ">",
+                Op::Le => "<=",
+                Op::Ge => ">=",
+            };
+            // A number, like every other condition.
+            format!("Number({left} {compare} {right})")
         }
         Expr::List(items, _) => format!("[{}]", items.iter().map(expr).collect::<Vec<_>>().join(", ")),
     }

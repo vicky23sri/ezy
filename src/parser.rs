@@ -507,7 +507,20 @@ impl Parser {
         Ok(Action { target, op, value, pos })
     }
 
+    /// A value, or one comparison between two.
     fn expr(&mut self) -> Result<Expr, Error> {
+        let left = self.sum()?;
+        let Some(op) = comparison(self.peek()) else { return Ok(left) };
+        let pos = self.pos();
+        self.next();
+        let right = self.sum()?;
+        if comparison(self.peek()).is_some() {
+            return Err(Error::new(self.pos(), "compare two values at a time"));
+        }
+        Ok(Expr::Binary(Box::new(left), op, Box::new(right), pos))
+    }
+
+    fn sum(&mut self) -> Result<Expr, Error> {
         let mut left = self.term()?;
         let mut count = 0;
         loop {
@@ -603,6 +616,18 @@ fn styles(css: &str, pos: Pos) -> Result<Vec<(String, String)>, Error> {
         return Err(Error::new(pos, "this step has no styles"));
     }
     Ok(out)
+}
+
+fn comparison(token: &Token) -> Option<Op> {
+    Some(match token {
+        Token::EqEq => Op::Eq,
+        Token::NotEq => Op::Ne,
+        Token::Lt => Op::Lt,
+        Token::Gt => Op::Gt,
+        Token::Le => Op::Le,
+        Token::Ge => Op::Ge,
+        _ => return None,
+    })
 }
 
 /// `0.3s` or `300ms` in milliseconds.

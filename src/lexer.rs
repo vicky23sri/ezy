@@ -39,6 +39,10 @@ pub enum Token {
     LtSlash,
     Gt,
     SlashGt,
+    EqEq,
+    NotEq,
+    Le,
+    Ge,
     Eof,
 }
 
@@ -199,7 +203,21 @@ impl Lexer {
             self.bump();
             let next = self.peek(0);
             let token = match c {
+                '=' if next == Some('=') => {
+                    self.bump();
+                    Token::EqEq
+                }
                 '=' => Token::Assign,
+                '!' if next == Some('=') => {
+                    self.bump();
+                    Token::NotEq
+                }
+                '<' | '>' if mode == Mode::Code && next == Some('=') => {
+                    self.bump();
+                    if c == '<' { Token::Le } else { Token::Ge }
+                }
+                '<' if mode == Mode::Code => Token::Lt,
+                '>' if mode == Mode::Code => Token::Gt,
                 '+' if next == Some('=') => {
                     self.bump();
                     Token::PlusAssign

@@ -255,3 +255,14 @@ fn else_if_and_classes() {
         let _ = compile(&source[..end]);
     }
 }
+
+#[test]
+fn comparisons() {
+    let js = compile("state n = 0 state s = \"a\" view { {#if n + 1 >= 5} x {:else if s == \"b\"} y {/if} <p class:low={n < 2} class:odd={n != 0}>{n <= 1}</p> }").unwrap();
+    for part in ["Number((s_n + 1) >= 5)", "Number(s_s === \"b\")", "Number(s_n < 2)", "Number(s_n !== 0)", "Number(s_n <= 1)"] {
+        assert!(js.contains(part), "{part}: {js}");
+    }
+    assert!(error("view { {#if 1 < 2 < 3} {/if} }").contains("two values at a time"));
+    assert!(error("view { {#if 1 == \"1\"} {/if} }").contains("two numbers or two texts"));
+    assert!(error("view { {#if \"a\" > \"b\"} {/if} }").contains("numbers only"));
+}

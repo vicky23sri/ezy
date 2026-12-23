@@ -34,6 +34,13 @@ pub enum Expr {
 pub enum Op {
     Add,
     Sub,
+    /// Comparisons give 1 for true and 0 for false.
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
