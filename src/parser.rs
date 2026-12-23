@@ -56,11 +56,19 @@ impl Parser {
         let mut keyframes = Vec::new();
         let mut styles = String::new();
         let mut components = Vec::new();
+        let mut uses = Vec::new();
         while *self.peek() != Token::Eof {
             let pos = self.pos();
             match self.ident("`state` or `view`")?.as_str() {
                 "state" => states.push(self.state()?),
                 "component" => components.push(self.component()?),
+                "use" => {
+                    let pos = self.pos();
+                    let Token::Str(path) = self.next() else {
+                        return Err(Error::new(pos, "write it as `use \"file.ezy\"`"));
+                    };
+                    uses.push((path, pos));
+                }
                 "view" => {
                     if view.is_some() {
                         return Err(Error::new(pos, "there can be only one `view`"));
@@ -78,12 +86,13 @@ impl Parser {
                     styles += &css;
                 }
                 other => {
-                    return Err(Error::new(pos, format!("expected `state`, `style`, `animation`, `component` or `view`, found `{other}`")));
+                    return Err(Error::new(pos, format!("expected `use`, `state`, `style`, `animation`, `component` or `view`, found `{other}`")));
                 }
             }
         }
-        let view = view.ok_or_else(|| Error::new(self.pos(), "the file has no `view { ... }`"))?;
-        Ok(App { components, styles, keyframes, states, view })
+        let has_view = view.is_some();
+        let view = view.unwrap_or_default();
+        Ok(App { uses, has_view, components, styles, keyframes, states, view })
     }
 
     /// What follows the word `state`.

@@ -1,10 +1,12 @@
 use std::fmt;
 
-/// A position in the source file, both starting at 1.
+/// A position in a source file, line and column starting at 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pos {
     pub line: usize,
     pub col: usize,
+    /// Which file, when `use` brings in several.
+    pub file: usize,
 }
 
 #[derive(Debug)]

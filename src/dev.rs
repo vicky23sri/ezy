@@ -1,11 +1,12 @@
 //! `ezy dev`: serves the app on this computer only and reloads the page when
-//! the source file is saved. The page asks `/version` twice a second.
+//! a source file is saved. The page asks `/version` twice a second.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use crate::load::{compile_file, Compiled};
 
 pub struct Response {
     pub status: &'static str,
@@ -46,13 +47,8 @@ fn handle(mut stream: TcpStream, file: &Path) -> std::io::Result<()> {
 
 /// Only these three paths exist, so no request can reach another file.
 pub fn respond(path: &str, file: &Path) -> Response {
-    let source = std::fs::read_to_string(file).map_err(|e| format!("cannot read {}: {e}", file.display()));
-    let compiled = source.as_ref().map_err(String::clone).and_then(|source| {
-        crate::compile(source).map_err(|e| format!("{}: {e}", file.display()))
-    });
-    let mut hasher = DefaultHasher::new();
-    source.hash(&mut hasher);
-    let version = hasher.finish().to_string();
+    let Compiled { result: compiled, version } = compile_file(file);
+    let version = version.to_string();
 
     let ok = |kind, body| Response { status: "200 OK", kind, body };
     match path.split('?').next().unwrap_or("/") {

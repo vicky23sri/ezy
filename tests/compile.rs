@@ -193,3 +193,33 @@ fn component_errors() {
         let _ = compile(&source[..end]);
     }
 }
+
+#[test]
+fn components_from_other_files() {
+    let dir = std::env::temp_dir().join(format!("ezy-use-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let build = || ezy::load::compile_file(&dir.join("app.ezy"));
+
+    write("app.ezy", "use \"parts/a.ezy\" use \"parts/b.ezy\" view { <A /> <B /> }");
+    write("parts/a.ezy", "use \"b.ezy\" component A { view { <B /> } }");
+    // The two use each other, and `b` is asked for twice.
+    write("parts/b.ezy", "use \"a.ezy\" component B { view { <i>hi</i> } }");
+    let first = build();
+    assert!(first.result.unwrap().contains("createElement(\"i\")"));
+
+    write("parts/b.ezy", "component B { view { <i>{nope}</i> } }");
+    let second = build();
+    assert_ne!(first.version, second.version);
+    let message = second.result.unwrap_err();
+    assert!(message.contains("b.ezy: line 1") && message.contains("nope"), "{message}");
+
+    write("parts/b.ezy", "view { }");
+    assert!(build().result.unwrap_err().contains("used as a part"));
+    write("app.ezy", "use \"missing.ezy\" view { }");
+    assert!(build().result.unwrap_err().contains("there is no file"));
+    write("app.ezy", "use \"/etc/hostname\" view { }");
+    assert!(build().result.unwrap_err().contains("takes a `.ezy` file"));
+    assert!(error("use \"a.ezy\" view { }").contains("only when compiling a file"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

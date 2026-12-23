@@ -36,7 +36,7 @@ pub fn expand(app: App) -> Result<App, Error> {
     }
     let mut expander = Expander { components, copies: 0, inside: Vec::new() };
     let view = expander.nodes(&app.view, None)?;
-    Ok(App { view, components: Vec::new(), styles: app.styles, keyframes: app.keyframes, states: app.states })
+    Ok(App { view, styles: app.styles, keyframes: app.keyframes, states: app.states, has_view: true, ..App::default() })
 }
 
 impl<'a> Expander<'a> {

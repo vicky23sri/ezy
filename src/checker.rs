@@ -112,7 +112,7 @@ fn check_nodes(nodes: &[Node], names: &mut Names, states: &mut HashSet<String>, 
                 if !matches!(type_of(expr, names)?, Type::One(_)) {
                     let pos = match expr {
                         Expr::Name(_, pos) | Expr::List(_, pos) => *pos,
-                        _ => Pos { line: 1, col: 1 },
+                        _ => Pos { line: 1, col: 1, file: 0 },
                     };
                     return Err(Error::new(pos, "a list cannot be shown directly; use `{#each list as item}`"));
                 }

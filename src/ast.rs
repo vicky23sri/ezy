@@ -1,7 +1,10 @@
 use crate::error::Pos;
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct App {
+    /// `use "path"` lines.
+    pub uses: Vec<(String, Pos)>,
+    pub has_view: bool,
     pub components: Vec<Component>,
     /// Plain CSS from `style { ... }`.
     pub styles: String,
@@ -141,4 +144,16 @@ pub struct Component {
     pub states: Vec<State>,
     pub view: Vec<Node>,
     pub pos: Pos,
+}
+
+impl App {
+    /// Adds what another file declares. Later styles win, as in CSS.
+    pub fn append(&mut self, other: App) {
+        self.has_view |= other.has_view;
+        self.components.extend(other.components);
+        self.styles += &other.styles;
+        self.keyframes.extend(other.keyframes);
+        self.states.extend(other.states);
+        self.view.extend(other.view);
+    }
 }

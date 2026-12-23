@@ -33,8 +33,7 @@ fn dev(file: &str, port: &str) -> Result<(), String> {
 }
 
 fn build(file: &str) -> Result<(), String> {
-    let source = std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-    let js = ezy::compile(&source).map_err(|e| format!("{file}: {e}"))?;
+    let js = ezy::load::compile_file(Path::new(file)).result?;
     let dist = Path::new("dist");
     let write = |name: &str, text: &str| {
         std::fs::write(dist.join(name), text).map_err(|e| format!("cannot write dist/{name}: {e}"))

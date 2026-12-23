@@ -5,6 +5,7 @@ pub mod dev;
 pub mod error;
 pub mod expand;
 pub mod lexer;
+pub mod load;
 pub mod parser;
 
 pub const INDEX_HTML: &str = "<!DOCTYPE html>
@@ -19,9 +20,21 @@ pub const INDEX_HTML: &str = "<!DOCTYPE html>
 </html>
 ";
 
-/// Turns `.ezy` source into JavaScript.
+/// Turns `.ezy` source into JavaScript. For files that `use` others, see `load`.
 pub fn compile(source: &str) -> Result<String, error::Error> {
-    let app = expand::expand(parser::parse(lexer::lex(source)?)?)?;
+    let app = parser::parse(lexer::lex(source)?)?;
+    let pos = error::Pos { line: 1, col: 1, file: 0 };
+    if let Some((_, pos)) = app.uses.first() {
+        return Err(error::Error::new(*pos, "`use` works only when compiling a file"));
+    }
+    if !app.has_view {
+        return Err(error::Error::new(pos, "the file has no `view { ... }`"));
+    }
+    compile_app(app)
+}
+
+fn compile_app(app: ast::App) -> Result<String, error::Error> {
+    let app = expand::expand(app)?;
     let kinds = checker::check(&app).map_err(|mut e| {
         e.message = without_suffixes(&e.message);
         e

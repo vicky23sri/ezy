@@ -1,0 +1,11 @@
+component Item(name) {
+  state done = 0
+
+  view {
+    <li animate:slide leave:fade={0.3s} animate:move={0.3s}>
+      <span on:click={done = 1 - done}>{name}</span>
+      {#if done} (done) {/if}
+      <button on:click={emit remove}>x</button>
+    </li>
+  }
+}

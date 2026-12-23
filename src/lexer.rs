@@ -59,10 +59,15 @@ struct Lexer {
 }
 
 pub fn lex(source: &str) -> Result<Vec<(Token, Pos)>, Error> {
+    lex_file(source, 0)
+}
+
+/// `file` is stamped on every position, to name the file in errors.
+pub fn lex_file(source: &str, file: usize) -> Result<Vec<(Token, Pos)>, Error> {
     let mut lexer = Lexer {
         chars: source.chars().collect(),
         at: 0,
-        pos: Pos { line: 1, col: 1 },
+        pos: Pos { line: 1, col: 1, file },
         modes: vec![Mode::Code],
         tokens: Vec::new(),
     };

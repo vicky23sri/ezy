@@ -1,26 +1,6 @@
-// Two components: a counter with its own state, and a list row that asks to be removed.
-component Counter(label) {
-  state count = 0
-
-  view {
-    <p>
-      {label}: {count}
-      <button on:click={count += 1}>+</button>
-    </p>
-  }
-}
-
-component Item(name) {
-  state done = 0
-
-  view {
-    <li animate:slide leave:fade={0.3s} animate:move={0.3s}>
-      <span on:click={done = 1 - done}>{name}</span>
-      {#if done} (done) {/if}
-      <button on:click={emit remove}>x</button>
-    </li>
-  }
-}
+// Components kept in their own files.
+use "parts/counter.ezy"
+use "parts/item.ezy"
 
 state items = ["Milk", "Bread"]
 
