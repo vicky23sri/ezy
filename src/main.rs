@@ -39,6 +39,26 @@ fn build(file: &str) -> Result<(), String> {
         std::fs::write(dist.join(name), text).map_err(|e| format!("cannot write dist/{name}: {e}"))
     };
     std::fs::create_dir_all(dist).map_err(|e| format!("cannot create dist/: {e}"))?;
+    // Copied first, so the generated files win over any with the same name.
+    let public = Path::new(file).parent().unwrap_or(Path::new("")).join("public");
+    if public.is_dir() {
+        copy(&public, dist).map_err(|e| format!("cannot copy {}: {e}", public.display()))?;
+    }
     write("app.js", &js)?;
     write("index.html", ezy::INDEX_HTML)
+}
+
+/// Copies a folder's files. Links are skipped, so nothing outside is picked up.
+fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy(&entry.path(), &target)?;
+        } else if entry.file_type()?.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }

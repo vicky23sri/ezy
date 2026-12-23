@@ -61,6 +61,7 @@ impl Parser {
             let pos = self.pos();
             match self.ident("`state` or `view`")?.as_str() {
                 "state" => states.push(self.state()?),
+                "load" => states.push(self.load()?),
                 "component" => components.push(self.component()?),
                 "use" => {
                     let pos = self.pos();
@@ -86,7 +87,7 @@ impl Parser {
                     styles += &css;
                 }
                 other => {
-                    return Err(Error::new(pos, format!("expected `use`, `state`, `style`, `animation`, `component` or `view`, found `{other}`")));
+                    return Err(Error::new(pos, format!("expected `use`, `load`, `state`, `style`, `animation`, `component` or `view`, found `{other}`")));
                 }
             }
         }
@@ -101,7 +102,28 @@ impl Parser {
         let name = self.ident("a name after `state`")?;
         self.expect(Token::Assign, "`=` and a starting value")?;
         let value = self.expr()?;
-        Ok(State { name, value, pos })
+        Ok(State { load: None, name, value, pos })
+    }
+
+    /// What follows the word `load`: a list that starts empty and is fetched.
+    fn load(&mut self) -> Result<State, Error> {
+        let pos = self.pos();
+        let name = self.ident("a name after `load`")?;
+        self.expect(Token::Assign, "`=` and an address in quotes")?;
+        let at = self.pos();
+        let Token::Str(url) = self.next() else {
+            return Err(Error::new(at, "expected an address in quotes, like \"users.json\""));
+        };
+        let mut numbers = false;
+        if matches!(self.peek(), Token::Ident(word) if word == "as") {
+            self.next();
+            let at = self.pos();
+            if self.ident("`numbers` after `as`")? != "numbers" {
+                return Err(Error::new(at, "only `as numbers` is supported"));
+            }
+            numbers = true;
+        }
+        Ok(State { load: Some(Load { url, numbers }), name, value: Expr::List(Vec::new(), pos), pos })
     }
 
     /// What follows the word `component`.

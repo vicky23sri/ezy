@@ -24,6 +24,21 @@ function changed(name) {
   // An earlier update may remove a later one, so check before calling.
   for (const update of [...(all ?? [])]) if (all.has(update)) update();
 }
+// Fetches a list, and leaves it empty if the answer is not one.
+async function fill(url, kind, set) {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    const items = await response.json();
+    if (!Array.isArray(items) || !items.every((x) => typeof x === kind)) {
+      throw new Error(`expected a list of ${kind}s`);
+    }
+    reflow(() => set(items));
+    flush();
+  } catch (error) {
+    console.error(`could not load ${url}:`, error);
+  }
+}
 // Text that is empty or only spaces.
 const blank = (value) => typeof value === "string" && value.trim() === "";
 // What `#if` counts as true.
@@ -174,7 +189,19 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
     for node in &app.view {
         out.node(node, &place);
     }
-    out.js += "document.body.append(page);\nflush();\n})();\n";
+    out.js += "document.body.append(page);\nflush();\n";
+    for state in &app.states {
+        if let Some(load) = &state.load {
+            let kind = if load.numbers { "number" } else { "string" };
+            out.js += &format!(
+                "fill({}, \"{kind}\", (items) => {{ s_{name} = items; changed({}); }});\n",
+                string(&load.url),
+                string(&state.name),
+                name = state.name
+            );
+        }
+    }
+    out.js += "})();\n";
     out.js
 }
 

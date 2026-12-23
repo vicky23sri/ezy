@@ -114,15 +114,18 @@ fn leave_and_move() {
 #[test]
 fn dev_server_pages() {
     let file = std::env::temp_dir().join(format!("ezy-dev-{}.ezy", std::process::id()));
-    let get = |path| ezy::dev::respond(path, &file);
+    let get = |path| {
+        let response = ezy::dev::respond(path, &file);
+        (response.status, String::from_utf8(response.body).unwrap())
+    };
     std::fs::write(&file, "view { <p>one</p> }").unwrap();
-    let first = get("/version").body;
-    assert!(get("/").body.contains("app.js") && get("/app.js").body.contains("one"));
+    let first = get("/version").1;
+    assert!(get("/").1.contains("app.js") && get("/app.js").1.contains("one"));
     std::fs::write(&file, "view { <p> }").unwrap();
-    assert_ne!(get("/version").body, first);
-    let page = get("/").body;
+    assert_ne!(get("/version").1, first);
+    let page = get("/").1;
     assert!(page.contains("never closed") && page.contains("&lt;p>") && !page.contains("app.js"), "{page}");
-    assert_eq!(get("/../Cargo.toml").status, "404 Not Found");
+    assert_eq!(get("/../Cargo.toml").0, "404 Not Found");
     std::fs::remove_file(&file).unwrap();
 }
 
@@ -265,4 +268,30 @@ fn comparisons() {
     assert!(error("view { {#if 1 < 2 < 3} {/if} }").contains("two values at a time"));
     assert!(error("view { {#if 1 == \"1\"} {/if} }").contains("two numbers or two texts"));
     assert!(error("view { {#if \"a\" > \"b\"} {/if} }").contains("numbers only"));
+}
+
+#[test]
+fn load_and_public_files() {
+    let js = compile("load names = \"names.json\" load n = \"n.json\" as numbers view { {#each n as x} <p on:click={n += x}>{x}</p> {/each} }").unwrap();
+    assert!(js.contains("fill(\"names.json\", \"string\"") && js.contains("fill(\"n.json\", \"number\""), "{js}");
+    assert!(js.contains("s_n = [...s_n, s_x]"), "{js}");
+    assert!(error("load a = 5 view { }").contains("address in quotes"));
+
+    let dir = std::env::temp_dir().join(format!("ezy-public-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("public")).unwrap();
+    std::fs::write(dir.join("app.ezy"), "view { }").unwrap();
+    std::fs::write(dir.join("secret.txt"), "no").unwrap();
+    std::fs::write(dir.join("public/a.json"), "[1]").unwrap();
+    let get = |path: &str| ezy::dev::respond(path, &dir.join("app.ezy"));
+    assert_eq!(get("/a.json").body, b"[1]");
+    assert_eq!(get("/a.json").kind, "application/json");
+    for path in ["/../secret.txt", "/secret.txt", "//etc/hostname", "/%2e%2e/secret.txt"] {
+        assert_eq!(get(path).status, "404 Not Found", "{path}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.join("secret.txt"), dir.join("public/link.txt")).unwrap();
+        assert_eq!(get("/link.txt").status, "404 Not Found");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

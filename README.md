@@ -43,6 +43,18 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - `bind={name}` works on `<input>` and `<textarea>`. A number state gives a number box.
 - Separate several changes with `,`. They run in order, then the page updates.
 
+### Loading data
+
+    load fruits = "fruits.json"
+    load scores = "scores.json" as numbers
+
+- The server must answer with a JSON list of text, or of numbers for `as numbers`.
+- The list is empty until it arrives. If loading fails it stays empty, and the browser console says why.
+- Put your own files in a `public` folder beside the main `.ezy` file. `ezy dev` serves them and
+  `ezy build` copies them into `dist/`. Refresh the page after changing one.
+- Loading needs a server, so it does not work when `dist/index.html` is opened as a file.
+- Another website's address works only if that site allows it (CORS).
+
 ### Components
 
     component Item(name) {

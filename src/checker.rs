@@ -34,6 +34,7 @@ pub struct Kinds {
 fn declare(state: &State, names: &mut Names, kinds: &mut Kinds) -> Result<(), Error> {
     // A starting value may use only what is declared above it.
     let kind = match type_of(&state.value, names)? {
+        Type::Empty if state.load.as_ref().is_some_and(|l| l.numbers) => Type::List(Scalar::Number),
         // An empty starting list holds text.
         Type::Empty => Type::List(Scalar::Text),
         kind => kind,

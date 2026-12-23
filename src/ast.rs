@@ -15,6 +15,8 @@ pub struct App {
 
 #[derive(Debug, Clone)]
 pub struct State {
+    /// Set by `load name = "url"`.
+    pub load: Option<Load>,
     pub name: String,
     pub value: Expr,
     pub pos: Pos,
@@ -165,4 +167,11 @@ impl App {
         self.states.extend(other.states);
         self.view.extend(other.view);
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct Load {
+    pub url: String,
+    /// `as numbers`; otherwise the list holds text.
+    pub numbers: bool,
 }

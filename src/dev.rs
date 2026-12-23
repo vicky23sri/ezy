@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use crate::load::{compile_file, Compiled};
@@ -11,7 +11,7 @@ use crate::load::{compile_file, Compiled};
 pub struct Response {
     pub status: &'static str,
     pub kind: &'static str,
-    pub body: String,
+    pub body: Vec<u8>,
 }
 
 pub fn serve(file: PathBuf, port: u16) -> std::io::Result<()> {
@@ -40,23 +40,53 @@ fn handle(mut stream: TcpStream, file: &Path) -> std::io::Result<()> {
     let Response { status, kind, body } = respond(path, file);
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
-    )
+    )?;
+    stream.write_all(&body)
 }
 
-/// Only these three paths exist, so no request can reach another file.
+/// Besides the app itself, only files in the `public` folder beside it can be read.
 pub fn respond(path: &str, file: &Path) -> Response {
     let Compiled { result: compiled, version } = compile_file(file);
     let version = version.to_string();
 
-    let ok = |kind, body| Response { status: "200 OK", kind, body };
+    let ok = |kind, body: String| Response { status: "200 OK", kind, body: body.into_bytes() };
     match path.split('?').next().unwrap_or("/") {
-        "/" | "/index.html" => ok("text/html", page(compiled.err().as_deref(), &version)),
-        "/app.js" => ok("text/javascript", compiled.unwrap_or_default()),
-        "/version" => ok("text/plain", version),
-        _ => Response { status: "404 Not Found", kind: "text/plain", body: "not found".into() },
+        "/" | "/index.html" => ok("text/html; charset=utf-8", page(compiled.err().as_deref(), &version)),
+        "/app.js" => ok("text/javascript; charset=utf-8", compiled.unwrap_or_default()),
+        "/version" => ok("text/plain; charset=utf-8", version),
+        other => public_file(other, file).unwrap_or_else(|| Response {
+            status: "404 Not Found",
+            kind: "text/plain; charset=utf-8",
+            body: b"not found".to_vec(),
+        }),
     }
+}
+
+fn public_file(path: &str, file: &Path) -> Option<Response> {
+    let name = Path::new(path.strip_prefix('/')?);
+    // Only plain names: no `..` and nothing absolute.
+    if !name.components().all(|part| matches!(part, Component::Normal(_))) {
+        return None;
+    }
+    let public = file.parent()?.join("public").canonicalize().ok()?;
+    let target = public.join(name).canonicalize().ok()?;
+    // A link may not lead outside the folder either.
+    if !target.starts_with(&public) {
+        return None;
+    }
+    let kind = match target.extension().and_then(|e| e.to_str()) {
+        Some("json") => "application/json",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        _ => "application/octet-stream",
+    };
+    Some(Response { status: "200 OK", kind, body: std::fs::read(target).ok()? })
 }
 
 fn page(error: Option<&str>, version: &str) -> String {

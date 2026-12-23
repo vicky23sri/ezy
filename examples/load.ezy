@@ -1,0 +1,15 @@
+// A list fetched from examples/public/fruits.json. Run it with `ezy dev`.
+load fruits = "fruits.json"
+
+view {
+  <h1>Fruits</h1>
+  {#if fruits}
+    <ul animate:stagger={0.15s}>
+      {#each fruits as fruit}
+        <li animate:slide>{fruit}</li>
+      {/each}
+    </ul>
+  {:else}
+    <p>Loading...</p>
+  {/if}
+}
