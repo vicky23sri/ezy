@@ -1,0 +1,40 @@
+// Two components: a counter with its own state, and a list row that asks to be removed.
+component Counter(label) {
+  state count = 0
+
+  view {
+    <p>
+      {label}: {count}
+      <button on:click={count += 1}>+</button>
+    </p>
+  }
+}
+
+component Item(name) {
+  state done = 0
+
+  view {
+    <li animate:slide leave:fade={0.3s} animate:move={0.3s}>
+      <span on:click={done = 1 - done}>{name}</span>
+      {#if done} (done) {/if}
+      <button on:click={emit remove}>x</button>
+    </li>
+  }
+}
+
+state items = ["Milk", "Bread"]
+
+style {
+  body { font-family: system-ui, sans-serif; margin: 3rem; }
+  span { cursor: pointer; }
+}
+
+view {
+  <Counter label="Apples" />
+  <Counter label="Pears" />
+  <ul>
+    {#each items as item}
+      <Item name={item} on:remove={items -= item} />
+    {/each}
+  </ul>
+}

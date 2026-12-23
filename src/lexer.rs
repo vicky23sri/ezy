@@ -3,6 +3,9 @@
 
 use crate::error::{Error, Pos};
 
+/// Tags that are never closed.
+pub const VOID_TAGS: &[&str] = &["br", "hr", "img", "input", "meta", "link"];
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
     Ident(String),
@@ -20,12 +23,16 @@ pub enum Token {
     Colon,
     Percent,
     Comma,
+    LParen,
+    RParen,
     LBracket,
     RBracket,
     /// `{#`, the start of a block.
     BlockOpen,
     /// `{/`, the end of a block.
     BlockClose,
+    /// `{:`, the middle of a block.
+    BlockElse,
     LBrace,
     RBrace,
     Lt,
@@ -103,6 +110,12 @@ impl Lexer {
         out
     }
 
+    /// Whether the tag being read is one that is never closed.
+    fn in_void_tag(&self) -> bool {
+        let start = self.tokens.iter().rposition(|(token, _)| *token == Token::Lt);
+        matches!(start.and_then(|i| self.tokens.get(i + 1)), Some((Token::Ident(tag), _)) if VOID_TAGS.contains(&tag.as_str()))
+    }
+
     /// True right after `animate : name =`.
     fn after_animate(&self) -> bool {
         let n = self.tokens.len();
@@ -132,6 +145,7 @@ impl Lexer {
                 let token = match self.peek(0) {
                     Some('#') => Token::BlockOpen,
                     Some('/') => Token::BlockClose,
+                    Some(':') => Token::BlockElse,
                     _ => Token::LBrace,
                 };
                 if token != Token::LBrace {
@@ -194,6 +208,8 @@ impl Lexer {
                 ':' => Token::Colon,
                 '%' => Token::Percent,
                 ',' => Token::Comma,
+                '(' => Token::LParen,
+                ')' => Token::RParen,
                 '[' => Token::LBracket,
                 ']' => Token::RBracket,
                 '{' if mode == Mode::Tag && self.after_animate() => {
@@ -203,9 +219,13 @@ impl Lexer {
                     }
                     Token::Raw(raw)
                 }
+                // `style {` holds CSS, which is kept exactly as written.
+                '{' if self.modes.len() == 1 && matches!(self.tokens.last(), Some((Token::Ident(s), _)) if s == "style") => {
+                    Token::Raw(self.css(pos)?)
+                }
                 '{' => {
                     // `view {` opens markup; any other `{` opens code.
-                    let is_view = self.modes.len() == 1
+                    let is_view = mode == Mode::Code
                         && matches!(self.tokens.last(), Some((Token::Ident(s), _)) if s == "view");
                     self.modes.push(if is_view { Mode::Children } else { Mode::Code });
                     Token::LBrace
@@ -221,7 +241,10 @@ impl Lexer {
                 }
                 '>' if mode == Mode::Tag => {
                     self.modes.pop();
-                    self.modes.push(Mode::Children);
+                    // A tag such as `<br>` has no inside, so the text around it continues.
+                    if !self.in_void_tag() {
+                        self.modes.push(Mode::Children);
+                    }
                     Token::Gt
                 }
                 '>' if mode == Mode::CloseTag => {
@@ -233,6 +256,45 @@ impl Lexer {
             self.push(token, pos);
         }
         Ok(())
+    }
+
+    /// Reads up to the `}` that matches, skipping braces in quotes and comments.
+    fn css(&mut self, start: Pos) -> Result<String, Error> {
+        let mut out = String::new();
+        let mut depth = 0usize;
+        let mut quote = None;
+        // Where the text of an open comment starts, just after its `/*`.
+        let mut comment = None;
+        while let Some(c) = self.bump() {
+            if let Some(body) = comment {
+                // `/*/` is not a whole comment: the closing `*` must come after the opening one.
+                if c == '/' && out.len() > body && out.ends_with('*') {
+                    comment = None;
+                }
+            } else if let Some(q) = quote {
+                if c == '\\' {
+                    out.push(c);
+                    out.extend(self.bump());
+                    continue;
+                }
+                if c == q {
+                    quote = None;
+                }
+            } else if c == '"' || c == '\'' {
+                quote = Some(c);
+            } else if c == '*' && out.ends_with('/') {
+                comment = Some(out.len() + 1);
+            } else if c == '{' {
+                depth += 1;
+            } else if c == '}' {
+                if depth == 0 {
+                    return Ok(out);
+                }
+                depth -= 1;
+            }
+            out.push(c);
+        }
+        Err(Error::new(start, "`style {` is never closed"))
     }
 
     fn string(&mut self, start: Pos) -> Result<String, Error> {

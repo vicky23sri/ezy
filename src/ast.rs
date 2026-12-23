@@ -2,19 +2,22 @@ use crate::error::Pos;
 
 #[derive(Debug)]
 pub struct App {
+    pub components: Vec<Component>,
+    /// Plain CSS from `style { ... }`.
+    pub styles: String,
     pub keyframes: Vec<Keyframes>,
     pub states: Vec<State>,
     pub view: Vec<Node>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct State {
     pub name: String,
     pub value: Expr,
     pub pos: Pos,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Expr {
     Number(String),
     Str(String),
@@ -35,9 +38,11 @@ pub enum Assign {
     Set,
     Add,
     Sub,
+    /// `emit name`: ask the parent; `target` holds the name.
+    Emit,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Action {
     pub target: String,
     pub op: Assign,
@@ -47,11 +52,14 @@ pub struct Action {
 
 #[derive(Debug)]
 pub enum Node {
+    /// One copy of a component: its own states, then its body.
+    Component(Vec<State>, Vec<Node>),
     Element(Element),
     Text(String),
     Value(Expr),
-    /// `{#if condition}`: shown while the condition is not 0.
-    If(Expr, Pos, Vec<Node>),
+    /// `{#if condition}`, with the nodes after `{:else}` last.
+    /// Zero, blank text and an empty list count as false.
+    If(Expr, Vec<Node>, Vec<Node>),
     /// `{#each list as item}`.
     Each { list: String, list_pos: Pos, item: String, item_pos: Pos, body: Vec<Node> },
 }
@@ -60,7 +68,13 @@ pub enum Node {
 pub struct Element {
     pub tag: String,
     pub attrs: Vec<(String, String)>,
-    pub events: Vec<(String, Action)>,
+    /// `name={value}` on a `<Component />`.
+    pub args: Vec<(String, Expr)>,
+    pub pos: Pos,
+    /// Each event runs its changes in order.
+    pub events: Vec<(String, Vec<Action>)>,
+    /// `bind={name}`: the state that an input box shows and changes.
+    pub bind: Option<(String, Pos)>,
     /// At most one per trigger.
     pub animations: Vec<Animation>,
     /// Played backwards before the element is removed.
@@ -87,14 +101,14 @@ pub struct Frame {
     pub styles: Vec<(String, String)>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Animation {
     pub trigger: Trigger,
     /// Played one after another.
     pub steps: Vec<Step>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Step {
     pub kind: Kind,
     pub duration_ms: u32,
@@ -103,7 +117,7 @@ pub struct Step {
     pub pos: Pos,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Kind {
     Fade,
     Slide,
@@ -118,4 +132,13 @@ pub enum Trigger {
     Hover,
     Click,
     Scroll,
+}
+
+#[derive(Debug)]
+pub struct Component {
+    pub name: String,
+    pub props: Vec<String>,
+    pub states: Vec<State>,
+    pub view: Vec<Node>,
+    pub pos: Pos,
 }

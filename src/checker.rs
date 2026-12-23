@@ -24,18 +24,36 @@ const TEXT: Type = Type::One(Scalar::Text);
 
 type Names = HashMap<String, Type>;
 
-pub fn check(app: &App) -> Result<(), Error> {
+/// The kind of every state, which the code generator needs.
+#[derive(Default)]
+pub struct Kinds {
+    pub numbers: HashSet<String>,
+    pub lists: HashSet<String>,
+}
+
+fn declare(state: &State, names: &mut Names, kinds: &mut Kinds) -> Result<(), Error> {
+    // A starting value may use only what is declared above it.
+    let kind = match type_of(&state.value, names)? {
+        // An empty starting list holds text.
+        Type::Empty => Type::List(Scalar::Text),
+        kind => kind,
+    };
+    match kind {
+        NUMBER => kinds.numbers.insert(state.name.clone()),
+        Type::List(_) => kinds.lists.insert(state.name.clone()),
+        _ => false,
+    };
+    if names.insert(state.name.clone(), kind).is_some() {
+        return Err(Error::new(state.pos, format!("`{}` is declared twice", state.name)));
+    }
+    Ok(())
+}
+
+pub fn check(app: &App) -> Result<Kinds, Error> {
+    let mut kinds = Kinds::default();
     let mut names = Names::new();
     for state in &app.states {
-        // A starting value may use only the states above it.
-        let kind = match type_of(&state.value, &names)? {
-            // An empty starting list holds text.
-            Type::Empty => Type::List(Scalar::Text),
-            kind => kind,
-        };
-        if names.insert(state.name.clone(), kind).is_some() {
-            return Err(Error::new(state.pos, format!("`{}` is declared twice", state.name)));
-        }
+        declare(state, &mut names, &mut kinds)?;
     }
     let mut animations = HashSet::new();
     for keyframes in &app.keyframes {
@@ -44,8 +62,9 @@ pub fn check(app: &App) -> Result<(), Error> {
         }
     }
     check_animations(&app.view, &animations, false)?;
-    let states: HashSet<String> = names.keys().cloned().collect();
-    check_nodes(&app.view, &mut names, &states)
+    let mut states: HashSet<String> = names.keys().cloned().collect();
+    check_nodes(&app.view, &mut names, &mut states, &mut kinds)?;
+    Ok(kinds)
 }
 
 /// `removable` is true inside `#if` and `#each`, the only places things leave from.
@@ -66,17 +85,29 @@ fn check_animations(nodes: &[Node], declared: &HashSet<&str>, removable: bool) -
                 }
                 check_animations(&element.children, declared, removable)?;
             }
-            Node::If(_, _, body) | Node::Each { body, .. } => check_animations(body, declared, true)?,
+            Node::If(_, shown, hidden) => {
+                check_animations(shown, declared, true)?;
+                check_animations(hidden, declared, true)?;
+            }
+            Node::Each { body, .. } => check_animations(body, declared, true)?,
+            Node::Component(_, body) => check_animations(body, declared, removable)?,
             Node::Text(_) | Node::Value(_) => {}
         }
     }
     Ok(())
 }
 
-fn check_nodes(nodes: &[Node], names: &mut Names, states: &HashSet<String>) -> Result<(), Error> {
+fn check_nodes(nodes: &[Node], names: &mut Names, states: &mut HashSet<String>, kinds: &mut Kinds) -> Result<(), Error> {
     for node in nodes {
         match node {
             Node::Text(_) => {}
+            Node::Component(own, body) => {
+                for state in own {
+                    declare(state, names, kinds)?;
+                    states.insert(state.name.clone());
+                }
+                check_nodes(body, names, states, kinds)?;
+            }
             Node::Value(expr) => {
                 if !matches!(type_of(expr, names)?, Type::One(_)) {
                     let pos = match expr {
@@ -87,19 +118,26 @@ fn check_nodes(nodes: &[Node], names: &mut Names, states: &HashSet<String>) -> R
                 }
             }
             Node::Element(element) => {
-                for (event, action) in &element.events {
-                    if event != "click" {
-                        return Err(Error::new(action.pos, format!("only `on:click` works for now, not `on:{event}`")));
+                for (event, actions) in &element.events {
+                    for action in actions {
+                        match event.as_str() {
+                            "click" => {}
+                            "enter" if element.tag == "input" => {}
+                            "enter" => return Err(Error::new(action.pos, "`on:enter` works on `<input>` only")),
+                            _ => return Err(Error::new(action.pos, format!("only `on:click` and `on:enter` work, not `on:{event}`"))),
+                        }
+                        check_action(action, names, states)?;
                     }
-                    check_action(action, names, states)?;
                 }
-                check_nodes(&element.children, names, states)?;
+                if let Some((target, pos)) = &element.bind {
+                    check_bind(element, target, *pos, names, states)?;
+                }
+                check_nodes(&element.children, names, states, kinds)?;
             }
-            Node::If(condition, pos, body) => {
-                if type_of(condition, names)? != NUMBER {
-                    return Err(Error::new(*pos, "`#if` needs a number: 0 hides, anything else shows"));
-                }
-                check_nodes(body, names, states)?;
+            Node::If(condition, shown, hidden) => {
+                type_of(condition, names)?;
+                check_nodes(shown, names, states, kinds)?;
+                check_nodes(hidden, names, states, kinds)?;
             }
             Node::Each { list, list_pos, item, item_pos, body } => {
                 let Type::List(kind) = lookup(list, *list_pos, names)? else {
@@ -108,12 +146,33 @@ fn check_nodes(nodes: &[Node], names: &mut Names, states: &HashSet<String>) -> R
                 if names.insert(item.clone(), Type::One(kind)).is_some() {
                     return Err(Error::new(*item_pos, format!("`{item}` is already used; pick another name")));
                 }
-                check_nodes(body, names, states)?;
+                check_nodes(body, names, states, kinds)?;
                 names.remove(item);
             }
         }
     }
     Ok(())
+}
+
+fn check_bind(element: &Element, target: &str, pos: Pos, names: &Names, states: &HashSet<String>) -> Result<(), Error> {
+    let fail = |message: String| Err(Error::new(pos, message));
+    if !matches!(element.tag.as_str(), "input" | "textarea") {
+        return fail(format!("`bind` works on `<input>` and `<textarea>`, not `<{}>`", element.tag));
+    }
+    let kind = lookup(target, pos, names)?;
+    if !states.contains(target) {
+        return fail(format!("`{target}` is a list item and cannot be changed"));
+    }
+    let input_type = element.attrs.iter().find(|(name, _)| name == "type").map(|(_, value)| value.as_str());
+    if matches!(input_type, Some("checkbox" | "radio" | "file")) {
+        return fail("`bind` does not work with checkbox, radio or file inputs yet".into());
+    }
+    match kind {
+        Type::One(Scalar::Text) => Ok(()),
+        Type::One(Scalar::Number) if element.tag == "input" && matches!(input_type, None | Some("number" | "range")) => Ok(()),
+        Type::One(Scalar::Number) => fail("a number needs `<input>` of type number or range".into()),
+        _ => fail(format!("`{target}` is a list; bind a text or number instead")),
+    }
 }
 
 fn check_action(action: &Action, names: &Names, states: &HashSet<String>) -> Result<(), Error> {
@@ -131,6 +190,7 @@ fn check_action(action: &Action, names: &Names, states: &HashSet<String>) -> Res
         (Assign::Add, Type::One(Scalar::Number), Type::One(Scalar::Number)) => return Ok(()),
         (Assign::Add, Type::One(Scalar::Text), Type::One(_)) => return Ok(()),
         (Assign::Add, _, _) => "these cannot be added",
+        (Assign::Emit, _, _) => "`emit` works only inside a component",
         (Assign::Sub, a, b) if a == NUMBER && b == NUMBER => return Ok(()),
         (Assign::Sub, _, _) => "`-=` works only on numbers and lists",
     };

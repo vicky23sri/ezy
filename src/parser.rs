@@ -2,9 +2,8 @@
 
 use crate::ast::*;
 use crate::error::{Error, Pos};
-use crate::lexer::Token;
-
-const VOID_TAGS: &[&str] = &["br", "hr", "img", "input", "meta", "link"];
+use crate::expand::is_component;
+use crate::lexer::{Token, VOID_TAGS};
 
 struct Parser {
     tokens: Vec<(Token, Pos)>,
@@ -55,16 +54,13 @@ impl Parser {
         let mut states = Vec::new();
         let mut view = None;
         let mut keyframes = Vec::new();
+        let mut styles = String::new();
+        let mut components = Vec::new();
         while *self.peek() != Token::Eof {
             let pos = self.pos();
             match self.ident("`state` or `view`")?.as_str() {
-                "state" => {
-                    let pos = self.pos();
-                    let name = self.ident("a name after `state`")?;
-                    self.expect(Token::Assign, "`=` and a starting value")?;
-                    let value = self.expr()?;
-                    states.push(State { name, value, pos });
-                }
+                "state" => states.push(self.state()?),
+                "component" => components.push(self.component()?),
                 "view" => {
                     if view.is_some() {
                         return Err(Error::new(pos, "there can be only one `view`"));
@@ -74,13 +70,72 @@ impl Parser {
                     self.expect(Token::RBrace, "`}` to close `view`")?;
                 }
                 "animation" => keyframes.push(self.keyframes()?),
+                "style" => {
+                    let pos = self.pos();
+                    let Token::Raw(css) = self.next() else {
+                        return Err(Error::new(pos, "expected `{` after `style`"));
+                    };
+                    styles += &css;
+                }
                 other => {
-                    return Err(Error::new(pos, format!("expected `state`, `animation` or `view`, found `{other}`")));
+                    return Err(Error::new(pos, format!("expected `state`, `style`, `animation`, `component` or `view`, found `{other}`")));
                 }
             }
         }
         let view = view.ok_or_else(|| Error::new(self.pos(), "the file has no `view { ... }`"))?;
-        Ok(App { keyframes, states, view })
+        Ok(App { components, styles, keyframes, states, view })
+    }
+
+    /// What follows the word `state`.
+    fn state(&mut self) -> Result<State, Error> {
+        let pos = self.pos();
+        let name = self.ident("a name after `state`")?;
+        self.expect(Token::Assign, "`=` and a starting value")?;
+        let value = self.expr()?;
+        Ok(State { name, value, pos })
+    }
+
+    /// What follows the word `component`.
+    fn component(&mut self) -> Result<Component, Error> {
+        let pos = self.pos();
+        let name = self.ident("a name after `component`")?;
+        if !is_component(&name) {
+            return Err(Error::new(pos, format!("a component name starts with a capital letter, unlike `{name}`")));
+        }
+        let mut props = Vec::new();
+        if *self.peek() == Token::LParen {
+            self.next();
+            while *self.peek() != Token::RParen {
+                let pos = self.pos();
+                let prop = self.ident("an input name or `)`")?;
+                if props.contains(&prop) {
+                    return Err(Error::new(pos, format!("`{prop}` is listed twice")));
+                }
+                props.push(prop);
+                if *self.peek() != Token::RParen {
+                    self.expect(Token::Comma, "`,` or `)`")?;
+                }
+            }
+            self.next();
+        }
+        self.expect(Token::LBrace, "`{` after the component name")?;
+        let mut states = Vec::new();
+        let mut view = None;
+        while *self.peek() != Token::RBrace {
+            let pos = self.pos();
+            match self.ident("`state`, `view` or `}`")?.as_str() {
+                "state" => states.push(self.state()?),
+                "view" if view.is_none() => {
+                    self.expect(Token::LBrace, "`{` after `view`")?;
+                    view = Some(self.nodes()?);
+                    self.expect(Token::RBrace, "`}` to close `view`")?;
+                }
+                _ => return Err(Error::new(pos, "a component holds `state` lines and one `view`")),
+            }
+        }
+        self.next();
+        let view = view.ok_or_else(|| Error::new(pos, format!("`{name}` has no `view {{ ... }}`")))?;
+        Ok(Component { name, props, states, view, pos })
     }
 
     fn nodes(&mut self) -> Result<Vec<Node>, Error> {
@@ -119,7 +174,18 @@ impl Parser {
             "if" => {
                 let condition = self.expr()?;
                 self.expect(Token::RBrace, "`}` after the condition")?;
-                Node::If(condition, start, self.nodes()?)
+                let shown = self.nodes()?;
+                let mut hidden = Vec::new();
+                if *self.peek() == Token::BlockElse {
+                    self.next();
+                    let pos = self.pos();
+                    if self.ident("`else` after `{:`")? != "else" || *self.peek() != Token::RBrace {
+                        return Err(Error::new(pos, "only `{:else}` is supported here"));
+                    }
+                    self.next();
+                    hidden = self.nodes()?;
+                }
+                Node::If(condition, shown, hidden)
             }
             "each" => {
                 let list_pos = self.pos();
@@ -134,6 +200,9 @@ impl Parser {
             }
             other => return Err(Error::new(start, format!("unknown block `#{other}` (use `#if` or `#each`)"))),
         };
+        if *self.peek() == Token::BlockElse {
+            return Err(Error::new(self.pos(), "a block can have one `{:else}`, and only `#if` has it"));
+        }
         if *self.peek() != Token::BlockClose {
             return Err(Error::new(start, format!("`{{#{kind}}}` is never closed")));
         }
@@ -159,6 +228,9 @@ impl Parser {
             tag,
             attrs: Vec::new(),
             events: Vec::new(),
+            bind: None,
+            args: Vec::new(),
+            pos: start,
             animations: Vec::new(),
             leave: None,
             glide: None,
@@ -181,9 +253,13 @@ impl Parser {
                         "on" => {
                             self.expect(Token::Assign, "`={...}` after the event")?;
                             self.expect(Token::LBrace, "`{` to start the action")?;
-                            let action = self.action()?;
-                            self.expect(Token::RBrace, "`}` after the action")?;
-                            element.events.push((what, action));
+                            let mut actions = vec![self.action()?];
+                            while *self.peek() == Token::Comma {
+                                self.next();
+                                actions.push(self.action()?);
+                            }
+                            self.expect(Token::RBrace, "`,` or `}` after the action")?;
+                            element.events.push((what, actions));
                         }
                         "animate" if what == "stagger" => {
                             self.expect(Token::Assign, "`={0.1s}` after `animate:stagger`")?;
@@ -217,6 +293,30 @@ impl Parser {
                         other => return Err(Error::new(pos, format!("unknown directive `{other}:`"))),
                     }
                 }
+                Token::Ident(name) if name == "bind" => {
+                    self.expect(Token::Assign, "`={name}` after `bind`")?;
+                    self.expect(Token::LBrace, "`{` after `bind=`")?;
+                    let target_pos = self.pos();
+                    let target = self.ident("a state name")?;
+                    self.expect(Token::RBrace, "`}` after the state name")?;
+                    if element.bind.replace((target, target_pos)).is_some() {
+                        return Err(Error::new(pos, "this tag already has `bind`"));
+                    }
+                }
+                Token::Ident(name) if is_component(&element.tag) => {
+                    self.expect(Token::Assign, "`={value}` after an input name")?;
+                    let pos = self.pos();
+                    let value = match self.next() {
+                        Token::Str(text) => Expr::Str(text),
+                        Token::LBrace => {
+                            let value = self.expr()?;
+                            self.expect(Token::RBrace, "`}` after the value")?;
+                            value
+                        }
+                        _ => return Err(Error::new(pos, "expected text in quotes or a value in braces")),
+                    };
+                    element.args.push((name, value));
+                }
                 Token::Ident(name) => {
                     let mut value = String::new();
                     if *self.peek() == Token::Assign {
@@ -233,6 +333,15 @@ impl Parser {
             }
         }
 
+        if is_component(&element.tag)
+            && (element.bind.is_some()
+                || element.glide.is_some()
+                || element.leave.is_some()
+                || element.stagger_ms > 0
+                || !element.animations.is_empty())
+        {
+            return Err(Error::new(start, "put `bind` and animations on the tags inside the component"));
+        }
         if VOID_TAGS.contains(&element.tag.as_str()) {
             self.depth -= 1;
             return Ok(element);
@@ -348,6 +457,10 @@ impl Parser {
     fn action(&mut self) -> Result<Action, Error> {
         let pos = self.pos();
         let target = self.ident("a state name")?;
+        if target == "emit" && matches!(self.peek(), Token::Ident(_)) {
+            let target = self.ident("a name after `emit`")?;
+            return Ok(Action { target, op: Assign::Emit, value: Expr::Number("0".into()), pos });
+        }
         let op_pos = self.pos();
         let op = match self.next() {
             Token::Assign => Assign::Set,

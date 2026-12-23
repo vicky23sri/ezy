@@ -1,18 +1,36 @@
-// `if` and lists. Click an item to remove it.
-state open = 0
+// A todo list. Type an item and press Enter. Click an item to remove it.
+state draft = ""
 state items = ["Milk", "Bread"]
 
+style {
+  body { font-family: system-ui, sans-serif; background: #f4f4f8; color: #1d1d27; }
+  .card { max-width: 22rem; margin: 3rem auto; padding: 1.5rem; background: white; border-radius: 12px; box-shadow: 0 6px 24px #0002; }
+  .row { display: flex; gap: 0.5rem; }
+  input { flex: 1; padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; }
+  button { padding: 0.5rem 0.9rem; border: 0; border-radius: 6px; background: #4f46e5; color: white; cursor: pointer; }
+  ul { list-style: none; padding: 0; }
+  li { padding: 0.6rem 0.8rem; margin: 0.4rem 0; background: #eef; border-radius: 6px; cursor: pointer; }
+}
+
 view {
-  <button on:click={open = 1 - open}>Toggle note</button>
-  {#if open}
-    <p animate:fade leave:fade>Click an item to remove it.</p>
-  {/if}
-  <ul animate:stagger={0.15s}>
-    {#each items as item}
-      <li animate:slide leave:fade={0.3s} animate:move={0.3s} on:click={items -= item}>{item}{#if open} (x){/if}</li>
-    {/each}
-  </ul>
-  <button on:click={items += "Eggs"}>Add eggs</button>
-  <button on:click={items = ["Bread", "Milk"]}>Reorder</button>
-  <button on:click={items = []}>Clear</button>
+  <div class="card" animate:fade>
+    <h1>Shopping</h1>
+    <div class="row">
+      <input bind={draft} placeholder="New item" on:enter={items += draft, draft = ""}>
+      <button on:click={items += draft, draft = ""}>Add</button>
+    </div>
+    <ul animate:stagger={0.1s}>
+      {#each items as item}
+        <li animate:slide leave:fade={0.3s} animate:move={0.3s} on:click={items -= item}>{item}</li>
+      {/each}
+    </ul>
+    {#if items}
+      <div class="row">
+        <button on:click={items = ["Bread", "Milk"]}>Reorder</button>
+        <button on:click={items = []}>Clear</button>
+      </div>
+    {:else}
+      <p animate:fade>Nothing left to buy.</p>
+    {/if}
+  </div>
 }

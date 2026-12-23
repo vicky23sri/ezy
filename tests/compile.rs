@@ -91,7 +91,6 @@ fn if_and_each() {
 fn block_and_list_errors() {
     assert!(error("view { {#if 1} <p></p> }").contains("never closed"));
     assert!(error("view { {#if 1} {/each} }").contains("expected `{/if}`"));
-    assert!(error("state a = \"x\" view { {#if a} {/if} }").contains("needs a number"));
     assert!(error("state a = 1 view { {#each a as b} {/each} }").contains("not a list"));
     assert!(error("state a = [1] view { {a} }").contains("shown directly"));
     assert!(error("state a = [1, \"x\"] view { }").contains("cannot mix"));
@@ -125,4 +124,72 @@ fn dev_server_pages() {
     assert!(page.contains("never closed") && page.contains("&lt;p>") && !page.contains("app.js"), "{page}");
     assert_eq!(get("/../Cargo.toml").status, "404 Not Found");
     std::fs::remove_file(&file).unwrap();
+}
+
+#[test]
+fn several_changes_and_inputs() {
+    let js = compile("state draft = \"\" state n = 1 state items = [] view { <input bind={draft}> <input bind={n}> <button on:click={items += draft, draft = \"\"}>Add</button> }").unwrap();
+    assert!(js.contains("if (!blank(s_draft)) s_items = [...s_items, s_draft]; s_draft = \"\"; changed(\"items\"); changed(\"draft\");"), "{js}");
+    assert!(js.contains(".type = \"number\"") && js.contains("valueAsNumber"), "{js}");
+    assert!(error("state a = [] view { <input bind={a}> }").contains("is a list"));
+    assert!(error("state a = \"\" view { <p bind={a}></p> }").contains("works on `<input>`"));
+    assert!(error("state a = 1 view { <input type=\"text\" bind={a}> }").contains("number or range"));
+    assert!(error("view { <input bind={nope}> }").contains("unknown name"));
+}
+
+#[test]
+fn tags_without_a_closing_tag() {
+    let js = compile("view { <p>a<br>b<input type=\"text\">c</p> <hr> <img src=\"x.png\" /> <b>end</b> }").unwrap();
+    assert!(js.contains("append(\"c\")") && js.contains("createElement(\"b\")"), "{js}");
+}
+
+#[test]
+fn else_enter_and_style() {
+    let js = compile("state a = \"\" style { p::after { content: \"}\" } /* } */ b { color: red } } view { {#if a} <p>yes</p> {:else} <p>no</p> {/if} <input bind={a} on:enter={a = \"\"}> }").unwrap();
+    assert!(js.contains("() => truthy(s_a)") && js.contains("() => !truthy(s_a)"), "{js}");
+    assert!(js.contains("e.key !== \"Enter\""), "{js}");
+    assert!(js.contains("b { color: red }"), "{js}");
+    assert!(error("style { p { } view { }").contains("never closed"));
+    assert!(error("view { <p on:enter={x = 1}></p> }").contains("<input>"));
+    assert!(error("state a = [] view { {#each a as b} {:else} {/each} }").contains("only `#if`"));
+    let source = "style { a { x: \"y\" } /*/ */ } view { {#if 1} {:else} {/if} }";
+    for end in 0..source.len() {
+        let _ = compile(&source[..end]);
+    }
+}
+
+#[test]
+fn components() {
+    let js = compile("component Item(name) { state n = 0 view { <li on:click={n += 1, emit remove}>{name} {n}</li> } } state items = [\"a\"] view { {#each items as item} <Item name={item} on:remove={items -= item} /> {/each} }").unwrap();
+    assert!(js.contains("let s_n$1 = 0;"), "{js}");
+    assert!(js.contains("s_n$1 += 1; s_items = s_items.filter((x) => x !== s_item);"), "{js}");
+}
+
+#[test]
+fn copies_have_their_own_state() {
+    let js = compile("component C { state n = 0 view { <b on:click={n += 1}>{n}</b> } } view { <C /> <C></C> }").unwrap();
+    assert!(js.contains("let s_n$1 = 0;") && js.contains("let s_n$2 = 0;"), "{js}");
+}
+
+#[test]
+fn list_copied_from_another_state_stays_a_list() {
+    let js = compile("state a = [1] state b = a view { <p on:click={b += 2}></p> }").unwrap();
+    assert!(js.contains("s_b = [...s_b, 2]"), "{js}");
+}
+
+#[test]
+fn component_errors() {
+    let card = "component Card(title) { view { <p>{title}</p> } } ";
+    assert!(error(&format!("{card}view {{ <Card /> }}")).contains("missing `title`"));
+    assert!(error(&format!("{card}view {{ <Card title=\"a\" size=\"b\" /> }}")).contains("no input called `size`"));
+    assert!(error("view { <Nope /> }").contains("no `component Nope`"));
+    assert!(error("component A { view { <A /> } } view { <A /> }").contains("contain itself"));
+    assert!(error("component A { view { {x} } } state x = 1 view { <A /> }").contains("sees only its inputs"));
+    assert!(error("component A(x) { view { <p on:click={x = 2}></p> } } view { <A x={1} /> }").contains("use `emit`"));
+    assert!(error("component A { state n = 0 view { <p on:click={n = \"x\"}></p> } } view { <A /> }").contains("between number"));
+    assert!(error("view { <p on:click={emit go}></p> }").contains("inside a component"));
+    let source = "component A(x, y) { state n = x view { <p on:click={emit go}>{n}{y}</p> } } view { <A x={1} y=\"2\" on:go={z = 1} /> }";
+    for end in 0..source.len() {
+        let _ = compile(&source[..end]);
+    }
 }

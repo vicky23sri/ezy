@@ -29,6 +29,59 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
   A tag can have one animation per trigger.
 - `slide`, `scale` and `rotate` do nothing on inline tags such as `<span>`.
 
+### Inputs and several changes
+
+    state draft = ""
+    state items = []
+
+    view {
+      <input bind={draft}>
+      <button on:click={items += draft, draft = ""}>Add</button>
+      {#each items as item} <li>{item}</li> {/each}
+    }
+
+- `bind={name}` works on `<input>` and `<textarea>`. A number state gives a number box.
+- Separate several changes with `,`. They run in order, then the page updates.
+
+### Components
+
+    component Item(name) {
+      state done = 0
+
+      view {
+        <li>
+          <span on:click={done = 1 - done}>{name}</span>
+          {#if done} (done) {/if}
+          <button on:click={emit remove}>x</button>
+        </li>
+      }
+    }
+
+    view {
+      {#each items as item}
+        <Item name={item} on:remove={items -= item} />
+      {/each}
+    }
+
+- A component name starts with a capital letter. Inputs go in `( )`.
+- Each copy has its own `state`. It sees only its inputs and that state.
+- Inputs update when the parent's values change, and cannot be changed from inside.
+- `emit name` runs what the parent wrote in `on:name`.
+- Components live in the same file and cannot wrap other content yet.
+
+### Enter key and styling
+
+    style {
+      .card { padding: 1rem; }
+    }
+
+    view {
+      <div class="card"><input bind={draft} on:enter={items += draft, draft = ""}></div>
+    }
+
+- `on:enter` runs when Enter is pressed in an `<input>`.
+- `style { ... }` takes ordinary CSS, which applies to the whole page.
+
 ### `if` and lists
 
     state open = 0
@@ -43,8 +96,8 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
       <button on:click={items += "Three"}>Add</button>
     }
 
-- `#if` takes a number: `0` hides, anything else shows.
-- A click does one change for now.
+- `#if` hides for `0`, blank text and an empty list. `{:else}` shows the other case.
+- Adding blank text to a list does nothing.
 - A list holds only numbers or only text. `[]` starts as a list of text.
 - `+=` adds to the end. `-=` removes every matching item. `=` replaces the list.
 - On a tag with `animate:stagger`, list items that appear together are staggered too.
@@ -74,7 +127,7 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 
 ## Not supported yet
 
-`else`, components, changing attributes, other events, HTML entities such as `&amp;`,
+`else if`, content inside components, more than one file, changing attributes, other events, HTML entities such as `&amp;`,
 and SVG.
 
 ## Test
