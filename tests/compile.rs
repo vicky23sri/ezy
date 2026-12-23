@@ -223,3 +223,22 @@ fn components_from_other_files() {
     assert!(error("use \"a.ezy\" view { }").contains("only when compiling a file"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn slots() {
+    let card = "component Card { view { <div><slot /></div> } } component C { state n = 0 view { <b>{n}</b> } } ";
+    // The content reads the parent's state, and a card may sit inside a card.
+    let js = compile(&format!("{card}state x = 1 view {{ <Card><Card><p>{{x}}</p></Card></Card> }}")).unwrap();
+    assert!(js.contains("watch(root, [\"x\"]"), "{js}");
+    // Two slots give two copies, each with its own state.
+    let js = compile(&format!("{card}component Two {{ view {{ <slot /> <slot /> }} }} view {{ <Two><C /></Two> }}")).unwrap();
+    assert_eq!(js.matches("let s_n$").count(), 2, "{js}");
+    let mut names: Vec<&str> = js.split("let s_n$").skip(1).map(|s| s.split(' ').next().unwrap()).collect();
+    names.dedup();
+    assert_eq!(names.len(), 2, "{js}");
+
+    assert!(error("component A { view { <p></p> } } view { <A>hi</A> }").contains("no `<slot />`"));
+    assert!(error("view { <slot /> }").contains("inside a component"));
+    assert!(error("component A { view { <slot name=\"x\" /> } } view { <A /> }").contains("just `<slot />`"));
+    assert!(error("component A { view { {x} <slot /> } } state x = 1 view { <A>{x}</A> }").contains("sees only its inputs"));
+}

@@ -1,4 +1,5 @@
 // Components kept in their own files.
+use "parts/card.ezy"
 use "parts/counter.ezy"
 use "parts/item.ezy"
 
@@ -7,14 +8,19 @@ state items = ["Milk", "Bread"]
 style {
   body { font-family: system-ui, sans-serif; margin: 3rem; }
   span { cursor: pointer; }
+  .card { max-width: 20rem; padding: 0 1rem; margin-bottom: 1rem; border: 1px solid #ddd; border-radius: 10px; }
 }
 
 view {
-  <Counter label="Apples" />
-  <Counter label="Pears" />
-  <ul>
-    {#each items as item}
-      <Item name={item} on:remove={items -= item} />
-    {/each}
-  </ul>
+  <Card title="Fruit">
+    <Counter label="Apples" />
+    <Counter label="Pears" />
+  </Card>
+  <Card title="Shopping">
+    <ul>
+      {#each items as item}
+        <Item name={item} on:remove={items -= item} />
+      {/each}
+    </ul>
+  </Card>
 }

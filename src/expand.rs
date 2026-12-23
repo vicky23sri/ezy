@@ -3,6 +3,7 @@
 //! a `$number` suffix, which Ezy source cannot write, so they never clash.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::ast::*;
 use crate::error::{Error, Pos};
@@ -25,6 +26,16 @@ struct Scope {
     /// What the parent wants done for each `emit`.
     handlers: HashMap<String, Vec<Action>>,
     suffix: usize,
+    /// What the parent put between the component's tags, for `<slot />`.
+    content: Option<Rc<Content>>,
+}
+
+struct Content {
+    nodes: Vec<Node>,
+    /// The parent's names, which the content is written in.
+    scope: Option<Scope>,
+    /// How many components the parent was inside.
+    depth: usize,
 }
 
 pub fn expand(app: App) -> Result<App, Error> {
@@ -42,7 +53,38 @@ pub fn expand(app: App) -> Result<App, Error> {
 impl<'a> Expander<'a> {
     /// `scope` is `None` in the main `view`, where names stay as written.
     fn nodes(&mut self, nodes: &[Node], scope: Option<&Scope>) -> Result<Vec<Node>, Error> {
-        nodes.iter().map(|node| self.node(node, scope)).collect()
+        let mut out = Vec::new();
+        for node in nodes {
+            match node {
+                Node::Element(element) if element.tag == "slot" => out.extend(self.slot(element, scope)?),
+                _ => out.push(self.node(node, scope)?),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Expanded afresh for each `<slot />`, so every copy gets its own state.
+    fn slot(&mut self, element: &Element, scope: Option<&Scope>) -> Result<Vec<Node>, Error> {
+        let Some(scope) = scope else {
+            return Err(Error::new(element.pos, "`<slot />` works only inside a component"));
+        };
+        let plain = element.attrs.is_empty()
+            && element.events.is_empty()
+            && element.bind.is_none()
+            && element.children.is_empty()
+            && element.animations.is_empty()
+            && element.leave.is_none()
+            && element.glide.is_none()
+            && element.stagger_ms == 0;
+        if !plain {
+            return Err(Error::new(element.pos, "write it as just `<slot />`"));
+        }
+        let Some(content) = scope.content.clone() else { return Ok(Vec::new()) };
+        // The content belongs to the parent, so `<Card><Card /></Card>` is not a loop.
+        let own = self.inside.split_off(content.depth);
+        let nodes = self.nodes(&content.nodes, content.scope.as_ref());
+        self.inside.extend(own);
+        nodes
     }
 
     fn node(&mut self, node: &Node, scope: Option<&Scope>) -> Result<Node, Error> {
@@ -109,11 +151,18 @@ impl<'a> Expander<'a> {
         if self.copies > MAX_COPIES || self.inside.len() >= MAX_DEPTH {
             return Err(Error::new(pos, "too many components"));
         }
-        if !element.children.is_empty() {
-            return Err(Error::new(pos, format!("`<{tag}>` cannot have content inside it yet; write `<{tag} />`")));
-        }
-
         let mut scope = Scope { suffix: self.copies, ..Scope::default() };
+        // Spaces alone between the tags are not content.
+        if !element.children.iter().all(|n| matches!(n, Node::Text(text) if text.trim().is_empty())) {
+            if !has_slot(&component.view) {
+                return Err(Error::new(pos, format!("`{tag}` has no `<slot />`, so it cannot have content")));
+            }
+            scope.content = Some(Rc::new(Content {
+                nodes: element.children.clone(),
+                scope: parent.cloned(),
+                depth: self.inside.len(),
+            }));
+        }
         for (name, value) in &element.args {
             if !component.props.contains(name) {
                 return Err(Error::new(pos, format!("`{tag}` has no input called `{name}`")));
@@ -144,6 +193,15 @@ impl<'a> Expander<'a> {
         self.inside.pop();
         Ok(Node::Component(states, body?))
     }
+}
+
+fn has_slot(nodes: &[Node]) -> bool {
+    nodes.iter().any(|node| match node {
+        Node::Element(element) => element.tag == "slot" || has_slot(&element.children),
+        Node::If(_, shown, hidden) => has_slot(shown) || has_slot(hidden),
+        Node::Each { body, .. } => has_slot(body),
+        Node::Component(..) | Node::Text(_) | Node::Value(_) => false,
+    })
 }
 
 pub fn is_component(tag: &str) -> bool {

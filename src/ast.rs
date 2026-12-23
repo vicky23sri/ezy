@@ -53,7 +53,7 @@ pub struct Action {
     pub pos: Pos,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Node {
     /// One copy of a component: its own states, then its body.
     Component(Vec<State>, Vec<Node>),
@@ -67,7 +67,7 @@ pub enum Node {
     Each { list: String, list_pos: Pos, item: String, item_pos: Pos, body: Vec<Node> },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Element {
     pub tag: String,
     pub attrs: Vec<(String, String)>,

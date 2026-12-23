@@ -67,7 +67,8 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - Each copy has its own `state`. It sees only its inputs and that state.
 - Inputs update when the parent's values change, and cannot be changed from inside.
 - `emit name` runs what the parent wrote in `on:name`.
-- Components cannot wrap other content yet.
+- `<slot />` marks where the content between a component's tags goes. That content uses the parent's
+  names. A `Card` with `<slot />` in its view is used as `<Card><p>Milk</p></Card>`.
 - To keep one in its own file, write `use "parts/item.ezy"` at the top. The path starts from the file
   that has the `use`. A used file may hold components, styles and animations, but no `state` or `view`.
   Its components, styles and animations are shared with the whole app.
@@ -130,7 +131,7 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 
 ## Not supported yet
 
-`else if`, content inside components, changing attributes, other events, HTML entities such as `&amp;`,
+`else if`, named slots, changing attributes, other events, HTML entities such as `&amp;`,
 and SVG.
 
 ## Test
