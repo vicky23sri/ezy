@@ -1,0 +1,8 @@
+// One example of each animation trigger.
+view {
+  <h1 animate:slide={0.6s load}>Scroll down</h1>
+  <button animate:scale={0.3s hover}>Hover me</button>
+  <button animate:rotate={0.5s click}>Click me</button>
+  <div style="height: 150vh"></div>
+  <h2 animate:fade={1s scroll}>You found me</h2>
+}

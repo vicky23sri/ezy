@@ -1,0 +1,18 @@
+// `if` and lists. Click an item to remove it.
+state open = 0
+state items = ["Milk", "Bread"]
+
+view {
+  <button on:click={open = 1 - open}>Toggle note</button>
+  {#if open}
+    <p animate:fade leave:fade>Click an item to remove it.</p>
+  {/if}
+  <ul animate:stagger={0.15s}>
+    {#each items as item}
+      <li animate:slide leave:fade={0.3s} animate:move={0.3s} on:click={items -= item}>{item}{#if open} (x){/if}</li>
+    {/each}
+  </ul>
+  <button on:click={items += "Eggs"}>Add eggs</button>
+  <button on:click={items = ["Bread", "Milk"]}>Reorder</button>
+  <button on:click={items = []}>Clear</button>
+}

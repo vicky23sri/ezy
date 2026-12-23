@@ -1,0 +1,488 @@
+//! Turns tokens into a syntax tree.
+
+use crate::ast::*;
+use crate::error::{Error, Pos};
+use crate::lexer::Token;
+
+const VOID_TAGS: &[&str] = &["br", "hr", "img", "input", "meta", "link"];
+
+struct Parser {
+    tokens: Vec<(Token, Pos)>,
+    at: usize,
+    depth: usize,
+}
+
+pub fn parse(tokens: Vec<(Token, Pos)>) -> Result<App, Error> {
+    Parser { tokens, at: 0, depth: 0 }.app()
+}
+
+impl Parser {
+    fn peek(&self) -> &Token {
+        &self.tokens[self.at].0
+    }
+
+    fn pos(&self) -> Pos {
+        self.tokens[self.at].1
+    }
+
+    /// Returns the current token and moves on, but never past `Eof`.
+    fn next(&mut self) -> Token {
+        let token = self.peek().clone();
+        if self.at + 1 < self.tokens.len() {
+            self.at += 1;
+        }
+        token
+    }
+
+    fn expect(&mut self, want: Token, what: &str) -> Result<(), Error> {
+        let pos = self.pos();
+        if self.next() == want {
+            Ok(())
+        } else {
+            Err(Error::new(pos, format!("expected {what}")))
+        }
+    }
+
+    fn ident(&mut self, what: &str) -> Result<String, Error> {
+        let pos = self.pos();
+        match self.next() {
+            Token::Ident(name) => Ok(name),
+            _ => Err(Error::new(pos, format!("expected {what}"))),
+        }
+    }
+
+    fn app(&mut self) -> Result<App, Error> {
+        let mut states = Vec::new();
+        let mut view = None;
+        let mut keyframes = Vec::new();
+        while *self.peek() != Token::Eof {
+            let pos = self.pos();
+            match self.ident("`state` or `view`")?.as_str() {
+                "state" => {
+                    let pos = self.pos();
+                    let name = self.ident("a name after `state`")?;
+                    self.expect(Token::Assign, "`=` and a starting value")?;
+                    let value = self.expr()?;
+                    states.push(State { name, value, pos });
+                }
+                "view" => {
+                    if view.is_some() {
+                        return Err(Error::new(pos, "there can be only one `view`"));
+                    }
+                    self.expect(Token::LBrace, "`{` after `view`")?;
+                    view = Some(self.nodes()?);
+                    self.expect(Token::RBrace, "`}` to close `view`")?;
+                }
+                "animation" => keyframes.push(self.keyframes()?),
+                other => {
+                    return Err(Error::new(pos, format!("expected `state`, `animation` or `view`, found `{other}`")));
+                }
+            }
+        }
+        let view = view.ok_or_else(|| Error::new(self.pos(), "the file has no `view { ... }`"))?;
+        Ok(App { keyframes, states, view })
+    }
+
+    fn nodes(&mut self) -> Result<Vec<Node>, Error> {
+        let mut nodes = Vec::new();
+        loop {
+            match self.peek() {
+                Token::Lt => nodes.push(Node::Element(self.element()?)),
+                Token::LBrace => {
+                    self.next();
+                    let value = self.expr()?;
+                    self.expect(Token::RBrace, "`}` after the value")?;
+                    nodes.push(Node::Value(value));
+                }
+                Token::Text(text) => {
+                    let text = clean_text(text);
+                    self.next();
+                    if !text.is_empty() {
+                        nodes.push(Node::Text(text));
+                    }
+                }
+                Token::BlockOpen => nodes.push(self.block()?),
+                _ => return Ok(nodes),
+            }
+        }
+    }
+
+    fn block(&mut self) -> Result<Node, Error> {
+        let start = self.pos();
+        self.next();
+        let kind = self.ident("`if` or `each` after `{#`")?;
+        self.depth += 1;
+        if self.depth > 100 {
+            return Err(Error::new(start, "blocks are nested too deeply"));
+        }
+        let node = match kind.as_str() {
+            "if" => {
+                let condition = self.expr()?;
+                self.expect(Token::RBrace, "`}` after the condition")?;
+                Node::If(condition, start, self.nodes()?)
+            }
+            "each" => {
+                let list_pos = self.pos();
+                let list = self.ident("a list name after `#each`")?;
+                if self.ident("`as` after the list name")? != "as" {
+                    return Err(Error::new(list_pos, "write it as `{#each list as item}`"));
+                }
+                let item_pos = self.pos();
+                let item = self.ident("a name for each item")?;
+                self.expect(Token::RBrace, "`}` after the item name")?;
+                Node::Each { list, list_pos, item, item_pos, body: self.nodes()? }
+            }
+            other => return Err(Error::new(start, format!("unknown block `#{other}` (use `#if` or `#each`)"))),
+        };
+        if *self.peek() != Token::BlockClose {
+            return Err(Error::new(start, format!("`{{#{kind}}}` is never closed")));
+        }
+        self.next();
+        let pos = self.pos();
+        if self.ident("a block name after `{/`")? != kind {
+            return Err(Error::new(pos, format!("expected `{{/{kind}}}`")));
+        }
+        self.expect(Token::RBrace, "`}`")?;
+        self.depth -= 1;
+        Ok(node)
+    }
+
+    fn element(&mut self) -> Result<Element, Error> {
+        let start = self.pos();
+        self.expect(Token::Lt, "`<`")?;
+        let tag = self.ident("a tag name after `<`")?;
+        self.depth += 1;
+        if self.depth > 100 {
+            return Err(Error::new(start, "tags are nested too deeply"));
+        }
+        let mut element = Element {
+            tag,
+            attrs: Vec::new(),
+            events: Vec::new(),
+            animations: Vec::new(),
+            leave: None,
+            glide: None,
+            stagger_ms: 0,
+            children: Vec::new(),
+        };
+
+        loop {
+            let pos = self.pos();
+            match self.next() {
+                Token::Gt => break,
+                Token::SlashGt => {
+                    self.depth -= 1;
+                    return Ok(element);
+                }
+                Token::Ident(name) if *self.peek() == Token::Colon => {
+                    self.next();
+                    let what = self.ident("a name after `:`")?;
+                    match name.as_str() {
+                        "on" => {
+                            self.expect(Token::Assign, "`={...}` after the event")?;
+                            self.expect(Token::LBrace, "`{` to start the action")?;
+                            let action = self.action()?;
+                            self.expect(Token::RBrace, "`}` after the action")?;
+                            element.events.push((what, action));
+                        }
+                        "animate" if what == "stagger" => {
+                            self.expect(Token::Assign, "`={0.1s}` after `animate:stagger`")?;
+                            let pos = self.pos();
+                            let time = match self.next() {
+                                Token::Raw(text) => time_ms(text.trim()),
+                                _ => None,
+                            };
+                            element.stagger_ms =
+                                time.ok_or_else(|| Error::new(pos, "`animate:stagger` needs a time, like {0.1s}"))?;
+                        }
+                        "animate" if what == "move" => {
+                            if element.glide.is_some() {
+                                return Err(Error::new(pos, "this tag already has `animate:move`"));
+                            }
+                            element.glide = Some(self.single(&what, pos)?);
+                        }
+                        "leave" => {
+                            if element.leave.is_some() {
+                                return Err(Error::new(pos, "this tag already has a `leave:` animation"));
+                            }
+                            element.leave = Some(self.single(&what, pos)?);
+                        }
+                        "animate" => {
+                            let animation = self.animation(&what, pos)?;
+                            if element.animations.iter().any(|a| a.trigger == animation.trigger) {
+                                return Err(Error::new(pos, "this tag already has an animation with the same trigger"));
+                            }
+                            element.animations.push(animation);
+                        }
+                        other => return Err(Error::new(pos, format!("unknown directive `{other}:`"))),
+                    }
+                }
+                Token::Ident(name) => {
+                    let mut value = String::new();
+                    if *self.peek() == Token::Assign {
+                        self.next();
+                        let pos = self.pos();
+                        match self.next() {
+                            Token::Str(text) => value = text,
+                            _ => return Err(Error::new(pos, "an attribute value must be text in quotes")),
+                        }
+                    }
+                    element.attrs.push((name, value));
+                }
+                _ => return Err(Error::new(start, format!("the tag `<{}` is missing its `>`", element.tag))),
+            }
+        }
+
+        if VOID_TAGS.contains(&element.tag.as_str()) {
+            self.depth -= 1;
+            return Ok(element);
+        }
+        element.children = self.nodes()?;
+        if *self.peek() != Token::LtSlash {
+            return Err(Error::new(start, format!("`<{}>` is never closed", element.tag)));
+        }
+        self.next();
+        let pos = self.pos();
+        let closing = self.ident("a tag name after `</`")?;
+        if closing != element.tag {
+            return Err(Error::new(pos, format!("expected `</{}>`, found `</{closing}>`", element.tag)));
+        }
+        self.expect(Token::Gt, "`>`")?;
+        self.depth -= 1;
+        Ok(element)
+    }
+
+    fn keyframes(&mut self) -> Result<Keyframes, Error> {
+        let pos = self.pos();
+        let name = self.ident("a name after `animation`")?;
+        if RESERVED.contains(&name.as_str()) {
+            return Err(Error::new(pos, format!("`{name}` is already used by ezy; pick another name")));
+        }
+        self.expect(Token::LBrace, "`{` after the animation name")?;
+        let mut frames: Vec<Frame> = Vec::new();
+        while *self.peek() != Token::RBrace {
+            let at = self.pos();
+            let percent = match self.next() {
+                Token::Ident(word) if word == "from" => 0,
+                Token::Ident(word) if word == "to" => 100,
+                Token::Number(n) if *self.peek() == Token::Percent => {
+                    self.next();
+                    n.parse()
+                        .ok()
+                        .filter(|p| *p <= 100)
+                        .ok_or_else(|| Error::new(at, "use a whole percent from 0% to 100%"))?
+                }
+                _ => return Err(Error::new(at, "expected `from`, `to`, a percent like 50%, or `}`")),
+            };
+            if frames.last().is_some_and(|last| last.percent >= percent) {
+                return Err(Error::new(at, "the steps must go from `from` up to `to`"));
+            }
+            let at = self.pos();
+            let Token::Str(css) = self.next() else {
+                return Err(Error::new(at, "expected styles in quotes, like \"opacity: 0\""));
+            };
+            frames.push(Frame { percent, styles: styles(&css, at)? });
+        }
+        self.next();
+        if frames.first().map(|f| f.percent) != Some(0) || frames.last().map(|f| f.percent) != Some(100) {
+            return Err(Error::new(pos, format!("`{name}` needs both a `from` and a `to`")));
+        }
+        Ok(Keyframes { name, frames, pos })
+    }
+
+    /// For `leave:` and `animate:move`: no sequence and no trigger.
+    fn single(&mut self, name: &str, pos: Pos) -> Result<Step, Error> {
+        let mut animation = self.animation(name, pos)?;
+        match animation.steps.pop() {
+            Some(step) if animation.steps.is_empty() && animation.trigger == Trigger::Load => Ok(step),
+            _ => Err(Error::new(pos, "`leave:` and `animate:move` take no `then` or trigger")),
+        }
+    }
+
+    /// `name` is the first step; `then name` in the braces adds more.
+    fn animation(&mut self, name: &str, pos: Pos) -> Result<Animation, Error> {
+        let mut steps = vec![step(name, pos)];
+        let mut trigger = None;
+        if *self.peek() == Token::Assign {
+            self.next();
+            let pos = self.pos();
+            let Token::Raw(options) = self.next() else {
+                return Err(Error::new(pos, "write animation options in braces, like {0.3s}"));
+            };
+            let mut words = options.split_whitespace();
+            while let Some(word) = words.next() {
+                let last = steps.len() - 1;
+                let current = &mut steps[last];
+                if word == "then" {
+                    let next = words.next().ok_or_else(|| Error::new(pos, "`then` needs an animation name"))?;
+                    if steps.len() == 20 {
+                        return Err(Error::new(pos, "a sequence can have at most 20 steps"));
+                    }
+                    steps.push(step(next, pos));
+                } else if word == "delay" {
+                    current.delay_ms = words
+                        .next()
+                        .and_then(time_ms)
+                        .ok_or_else(|| Error::new(pos, "`delay` needs a time, like 0.2s"))?;
+                } else if let Some(ms) = time_ms(word) {
+                    current.duration_ms = ms;
+                } else if EASINGS.contains(&word) {
+                    current.easing = word.into();
+                } else {
+                    let found = match word {
+                        "load" => Trigger::Load,
+                        "hover" => Trigger::Hover,
+                        "click" => Trigger::Click,
+                        "scroll" => Trigger::Scroll,
+                        _ => return Err(Error::new(pos, format!("unknown animation option `{word}`"))),
+                    };
+                    if trigger.replace(found).is_some() {
+                        return Err(Error::new(pos, "an animation can have only one trigger"));
+                    }
+                }
+            }
+        }
+        Ok(Animation { trigger: trigger.unwrap_or(Trigger::Load), steps })
+    }
+
+    fn action(&mut self) -> Result<Action, Error> {
+        let pos = self.pos();
+        let target = self.ident("a state name")?;
+        let op_pos = self.pos();
+        let op = match self.next() {
+            Token::Assign => Assign::Set,
+            Token::PlusAssign => Assign::Add,
+            Token::MinusAssign => Assign::Sub,
+            _ => return Err(Error::new(op_pos, "expected `=`, `+=` or `-=`")),
+        };
+        let value = self.expr()?;
+        Ok(Action { target, op, value, pos })
+    }
+
+    fn expr(&mut self) -> Result<Expr, Error> {
+        let mut left = self.term()?;
+        let mut count = 0;
+        loop {
+            let op = match self.peek() {
+                Token::Plus => Op::Add,
+                Token::Minus => Op::Sub,
+                _ => return Ok(left),
+            };
+            let pos = self.pos();
+            self.next();
+            count += 1;
+            if count > 100 {
+                return Err(Error::new(pos, "this expression is too long"));
+            }
+            let right = self.term()?;
+            left = Expr::Binary(Box::new(left), op, Box::new(right), pos);
+        }
+    }
+
+    fn term(&mut self) -> Result<Expr, Error> {
+        let pos = self.pos();
+        match self.next() {
+            Token::Number(n) => Ok(Expr::Number(n)),
+            Token::Str(s) => Ok(Expr::Str(s)),
+            Token::Ident(name) => Ok(Expr::Name(name, pos)),
+            Token::LBracket => {
+                let mut items = Vec::new();
+                while *self.peek() != Token::RBracket {
+                    // Checked before recursing, so `[[[[...` cannot overflow the stack.
+                    if *self.peek() == Token::LBracket {
+                        return Err(Error::new(self.pos(), "a list cannot hold another list"));
+                    }
+                    items.push(self.expr()?);
+                    if *self.peek() != Token::RBracket {
+                        self.expect(Token::Comma, "`,` or `]` in the list")?;
+                    }
+                }
+                self.next();
+                Ok(Expr::List(items, pos))
+            }
+            Token::Minus => match self.next() {
+                Token::Number(n) => Ok(Expr::Negate(Box::new(Expr::Number(n)), pos)),
+                Token::Ident(name) => Ok(Expr::Negate(Box::new(Expr::Name(name, pos)), pos)),
+                _ => Err(Error::new(pos, "expected a number or name after `-`")),
+            },
+            _ => Err(Error::new(pos, "expected a number, text or name")),
+        }
+    }
+}
+
+const EASINGS: &[&str] = &["linear", "ease", "ease-in", "ease-out", "ease-in-out"];
+
+const RESERVED: &[&str] = &[
+    "fade", "slide", "scale", "rotate", "stagger", "move", "then", "delay", "load", "hover", "click", "scroll", "linear",
+    "ease", "from", "to",
+];
+
+fn step(name: &str, pos: Pos) -> Step {
+    let kind = match name {
+        "fade" => Kind::Fade,
+        "slide" => Kind::Slide,
+        "scale" => Kind::Scale,
+        "rotate" => Kind::Rotate,
+        other => Kind::Custom(other.into()),
+    };
+    Step { kind, duration_ms: 400, delay_ms: 0, easing: "ease".into(), pos }
+}
+
+/// Splits `"scale: 0.5; background-color: red"` into JavaScript names and values.
+fn styles(css: &str, pos: Pos) -> Result<Vec<(String, String)>, Error> {
+    let mut out = Vec::new();
+    for part in css.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+        let bad = || Error::new(pos, format!("`{part}` is not a style like `opacity: 0`"));
+        let (name, value) = part.split_once(':').ok_or_else(bad)?;
+        let (name, value) = (name.trim(), value.trim());
+        let valid = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+        if !valid || value.is_empty() || ["offset", "easing", "composite"].contains(&name) {
+            return Err(bad());
+        }
+        let mut js = String::new();
+        let mut upper = false;
+        for c in name.chars() {
+            if c == '-' {
+                upper = true;
+            } else {
+                js.push(if upper { c.to_ascii_uppercase() } else { c });
+                upper = false;
+            }
+        }
+        out.push((js, value.to_string()));
+    }
+    if out.is_empty() {
+        return Err(Error::new(pos, "this step has no styles"));
+    }
+    Ok(out)
+}
+
+/// `0.3s` or `300ms` in milliseconds.
+fn time_ms(word: &str) -> Option<u32> {
+    let (number, scale) = if let Some(n) = word.strip_suffix("ms") {
+        (n, 1.0)
+    } else {
+        (word.strip_suffix('s')?, 1000.0)
+    };
+    let value: f64 = number.parse().ok()?;
+    (0.0..=600.0).contains(&(value * scale / 1000.0)).then(|| (value * scale).round() as u32)
+}
+
+/// Collapses whitespace, and drops the indentation around line breaks.
+fn clean_text(text: &str) -> String {
+    let start = &text[..text.len() - text.trim_start().len()];
+    let end = &text[text.trim_end().len()..];
+    let body = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if body.is_empty() {
+        return if text.contains('\n') { String::new() } else { " ".into() };
+    }
+    let mut out = String::new();
+    if !start.is_empty() && !start.contains('\n') {
+        out.push(' ');
+    }
+    out.push_str(&body);
+    if !end.is_empty() && !end.contains('\n') {
+        out.push(' ');
+    }
+    out
+}

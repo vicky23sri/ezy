@@ -1,0 +1,22 @@
+// Your own keyframes, a sequence and staggering.
+animation pop {
+  from "scale: 0.5; opacity: 0"
+  70% "scale: 1.1"
+  to "scale: 1; opacity: 1"
+}
+
+animation shake {
+  from "translate: 0"
+  25% "translate: -8px"
+  75% "translate: 8px"
+  to "translate: 0"
+}
+
+view {
+  <h1 animate:pop={0.5s then shake 0.4s delay 0.2s}>Ezy</h1>
+  <ul animate:stagger={0.15s}>
+    <li animate:slide>One</li>
+    <li animate:slide>Two</li>
+    <li animate:slide>Three</li>
+  </ul>
+}
