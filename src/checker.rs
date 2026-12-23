@@ -129,6 +129,9 @@ fn check_nodes(nodes: &[Node], names: &mut Names, states: &mut HashSet<String>, 
                         check_action(action, names, states)?;
                     }
                 }
+                for (_, value) in &element.classes {
+                    type_of(value, names)?;
+                }
                 if let Some((target, pos)) = &element.bind {
                     check_bind(element, target, *pos, names, states)?;
                 }

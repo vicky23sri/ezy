@@ -8,6 +8,7 @@ state items = ["Milk", "Bread"]
 style {
   body { font-family: system-ui, sans-serif; margin: 3rem; }
   span { cursor: pointer; }
+  .done span { text-decoration: line-through; color: #888; }
   .card { max-width: 20rem; padding: 0 1rem; margin-bottom: 1rem; border: 1px solid #ddd; border-radius: 10px; }
 }
 
@@ -22,5 +23,10 @@ view {
         <Item name={item} on:remove={items -= item} />
       {/each}
     </ul>
+    {#if items}
+      <p>Click a name to cross it out.</p>
+    {:else}
+      <p>All bought.</p>
+    {/if}
   </Card>
 }

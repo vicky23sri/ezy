@@ -306,6 +306,16 @@ impl Output {
             }
         }
 
+        for (name, value) in &element.classes {
+            let reads = self.reads(value);
+            self.js += &format!(
+                "watch({}, {reads}, () => {{ {id}.classList.toggle({}, truthy({})); }});\n",
+                place.owner,
+                string(name),
+                expr(value)
+            );
+        }
+
         if let Some((target, _)) = &element.bind {
             self.bind(&id, element, target, place);
         }

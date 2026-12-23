@@ -242,3 +242,16 @@ fn slots() {
     assert!(error("component A { view { <slot name=\"x\" /> } } view { <A /> }").contains("just `<slot />`"));
     assert!(error("component A { view { {x} <slot /> } } state x = 1 view { <A>{x}</A> }").contains("sees only its inputs"));
 }
+
+#[test]
+fn else_if_and_classes() {
+    let js = compile("state a = 0 state b = 1 view { <p class=\"row\" class:is-done={b}>x</p> {#if a} <i>1</i> {:else if b} <i>2</i> {:else} <i>3</i> {/if} }").unwrap();
+    assert!(js.contains("classList.toggle(\"is-done\", truthy(s_b))"), "{js}");
+    assert_eq!(js.matches("when(").count(), 5, "{js}"); // four blocks and the function itself
+    assert!(error("view { <p class:x={nope}></p> }").contains("unknown name"));
+    assert!(error("view { {#if 1} {:else if} {/if} }").contains("expected"));
+    let source = "state a = 0 view { <p class:x={a}></p> {#if a} {:else if a} {:else} {/if} }";
+    for end in 0..source.len() {
+        let _ = compile(&source[..end]);
+    }
+}

@@ -71,6 +71,7 @@ impl<'a> Expander<'a> {
         let plain = element.attrs.is_empty()
             && element.events.is_empty()
             && element.bind.is_none()
+            && element.classes.is_empty()
             && element.children.is_empty()
             && element.animations.is_empty()
             && element.leave.is_none()
@@ -119,7 +120,12 @@ impl<'a> Expander<'a> {
                     Some((name, pos)) => Some((writable(name, *pos, scope)?, *pos)),
                     None => None,
                 };
+                let mut classes = Vec::new();
+                for (name, value) in &element.classes {
+                    classes.push((name.clone(), expr(value, scope)?));
+                }
                 Node::Element(Element {
+                    classes,
                     tag: element.tag.clone(),
                     attrs: element.attrs.clone(),
                     args: Vec::new(),

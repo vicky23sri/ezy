@@ -101,6 +101,8 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
     }
 
 - `#if` hides for `0`, blank text and an empty list. `{:else}` shows the other case.
+- `{:else if x}` checks another value. There are no comparisons such as `>` or `==` yet.
+- `class:done={x}` puts the class `done` on a tag while `x` counts as true.
 - Adding blank text to a list does nothing.
 - A list holds only numbers or only text. `[]` starts as a list of text.
 - `+=` adds to the end. `-=` removes every matching item. `=` replaces the list.
@@ -131,7 +133,7 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 
 ## Not supported yet
 
-`else if`, named slots, changing attributes, other events, HTML entities such as `&amp;`,
+comparisons, named slots, changing attributes, other events, HTML entities such as `&amp;`,
 and SVG.
 
 ## Test

@@ -78,6 +78,8 @@ pub struct Element {
     pub events: Vec<(String, Vec<Action>)>,
     /// `bind={name}`: the state that an input box shows and changes.
     pub bind: Option<(String, Pos)>,
+    /// `class:name={value}`: the class is on while the value counts as true.
+    pub classes: Vec<(String, Expr)>,
     /// At most one per trigger.
     pub animations: Vec<Animation>,
     /// Played backwards before the element is removed.

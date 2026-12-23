@@ -183,18 +183,7 @@ impl Parser {
             "if" => {
                 let condition = self.expr()?;
                 self.expect(Token::RBrace, "`}` after the condition")?;
-                let shown = self.nodes()?;
-                let mut hidden = Vec::new();
-                if *self.peek() == Token::BlockElse {
-                    self.next();
-                    let pos = self.pos();
-                    if self.ident("`else` after `{:`")? != "else" || *self.peek() != Token::RBrace {
-                        return Err(Error::new(pos, "only `{:else}` is supported here"));
-                    }
-                    self.next();
-                    hidden = self.nodes()?;
-                }
-                Node::If(condition, shown, hidden)
+                self.branches(condition)?
             }
             "each" => {
                 let list_pos = self.pos();
@@ -225,6 +214,34 @@ impl Parser {
         Ok(node)
     }
 
+    /// The rest of an `#if`, after its condition. `{:else if x}` is an `#if` inside the `else`.
+    fn branches(&mut self, condition: Expr) -> Result<Node, Error> {
+        let shown = self.nodes()?;
+        let mut hidden = Vec::new();
+        if *self.peek() == Token::BlockElse {
+            self.next();
+            let pos = self.pos();
+            if self.ident("`else` after `{:`")? != "else" {
+                return Err(Error::new(pos, "expected `{:else}` or `{:else if ...}`"));
+            }
+            if matches!(self.peek(), Token::Ident(word) if word == "if") {
+                self.next();
+                let next = self.expr()?;
+                self.expect(Token::RBrace, "`}` after the condition")?;
+                self.depth += 1;
+                if self.depth > 100 {
+                    return Err(Error::new(pos, "too many `else if` in a row"));
+                }
+                hidden = vec![self.branches(next)?];
+                self.depth -= 1;
+            } else {
+                self.expect(Token::RBrace, "`}` after `else`")?;
+                hidden = self.nodes()?;
+            }
+        }
+        Ok(Node::If(condition, shown, hidden))
+    }
+
     fn element(&mut self) -> Result<Element, Error> {
         let start = self.pos();
         self.expect(Token::Lt, "`<`")?;
@@ -238,6 +255,7 @@ impl Parser {
             attrs: Vec::new(),
             events: Vec::new(),
             bind: None,
+            classes: Vec::new(),
             args: Vec::new(),
             pos: start,
             animations: Vec::new(),
@@ -299,6 +317,13 @@ impl Parser {
                             }
                             element.animations.push(animation);
                         }
+                        "class" => {
+                            self.expect(Token::Assign, "`={value}` after the class name")?;
+                            self.expect(Token::LBrace, "`{` after `=`")?;
+                            let value = self.expr()?;
+                            self.expect(Token::RBrace, "`}` after the value")?;
+                            element.classes.push((what, value));
+                        }
                         other => return Err(Error::new(pos, format!("unknown directive `{other}:`"))),
                     }
                 }
@@ -344,12 +369,13 @@ impl Parser {
 
         if is_component(&element.tag)
             && (element.bind.is_some()
+                || !element.classes.is_empty()
                 || element.glide.is_some()
                 || element.leave.is_some()
                 || element.stagger_ms > 0
                 || !element.animations.is_empty())
         {
-            return Err(Error::new(start, "put `bind` and animations on the tags inside the component"));
+            return Err(Error::new(start, "put `bind`, `class:` and animations on the tags inside the component"));
         }
         if VOID_TAGS.contains(&element.tag.as_str()) {
             self.depth -= 1;
