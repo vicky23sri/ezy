@@ -339,3 +339,17 @@ fn sums() {
     assert!(error("state e = [{p: 1}] view { {sum(e.q)} }").contains("no field `q`"));
     assert!(error("state n = [1] view { {sum(n} }").contains("close `sum(`"));
 }
+
+#[test]
+fn and_or_and_guarded_events() {
+    let js = compile("state a = \"\" state n = 0 view { {#if a and n > 1 or n == 0} x {/if} <input bind={a} on:enter={if a and n > 0: a = \"\", n += 1}> }").unwrap();
+    assert!(js.contains("Number(truthy(Number(truthy(s_a) && truthy(Number(s_n > 1)))) || truthy(Number(s_n === 0)))"), "{js}");
+    assert!(js.contains("if (truthy(Number(truthy(s_a) && truthy(Number(s_n > 0))))) { s_a = \"\"; s_n += 1; changed(\"a\"); changed(\"n\"); }"), "{js}");
+    assert!(compile("state if = 0 view { <p on:click={if += 1}></p> }").is_ok());
+    assert!(compile("component B { state n = 0 view { <p on:click={if n < 3: n += 1, emit go}></p> } } state m = 0 view { <B on:go={if m < 5: m += 1} /> }").is_ok());
+    assert!(error("state n = 0 view { <p on:click={if n > 0 n += 1}></p> }").contains("after the condition"));
+    assert!(error("state n = 0 view { <p on:click={if nope: n += 1}></p> }").contains("unknown name `nope`"));
+    assert!(error("state n = 0 view { <p on:click={if n: n += \"a\"}></p> }").contains("cannot be added"));
+    let deep = format!("state n = 0 view {{ <p on:click={{{}n += 1}}></p> }}", "if n: ".repeat(5000));
+    assert!(error(&deep).contains("too many"));
+}

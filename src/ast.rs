@@ -53,6 +53,9 @@ pub enum Op {
     Gt,
     Le,
     Ge,
+    /// `and` and `or` give 1 or 0 too, counting values as `#if` does.
+    And,
+    Or,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -62,6 +65,8 @@ pub enum Assign {
     Sub,
     /// `emit name`: ask the parent; `target` holds the name.
     Emit,
+    /// `if condition:` in an event; `value` is the condition and `body` what it guards.
+    If,
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +74,8 @@ pub struct Action {
     pub target: String,
     pub op: Assign,
     pub value: Expr,
+    /// Only for `Assign::If`.
+    pub body: Vec<Action>,
     pub pos: Pos,
 }
 

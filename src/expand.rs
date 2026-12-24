@@ -257,8 +257,13 @@ fn actions(list: &[Action], scope: Option<&Scope>) -> Result<Vec<Action>, Error>
             // Already written in the parent's names. Nothing happens if it did not ask.
             out.extend(scope.handlers.get(&action.target).into_iter().flatten().cloned());
         } else {
+            let target = match action.op {
+                Assign::If => String::new(),
+                _ => writable(&action.target, action.pos, scope)?,
+            };
             out.push(Action {
-                target: writable(&action.target, action.pos, scope)?,
+                target,
+                body: actions(&action.body, scope)?,
                 op: action.op,
                 value: expr(&action.value, scope)?,
                 pos: action.pos,

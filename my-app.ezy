@@ -16,14 +16,12 @@ style {
 view {
   <div class="card" animate:fade>
     <h1>Expenses</h1>
-    <input bind={name} placeholder="What did you buy?">
-    <input bind={price} placeholder="Price">
-    {#if name == ""}
-      <p>Type a name to add an expense.</p>
-    {:else if price <= 0}
-      <p>Enter a price above 0.</p>
-    {:else}
+    <input bind={name} placeholder="What did you buy?" on:enter={if name and price > 0: expenses += {name: name, price: price}, name = "", price = 0}>
+    <input bind={price} placeholder="Price" on:enter={if name and price > 0: expenses += {name: name, price: price}, name = "", price = 0}>
+    {#if name and price > 0}
       <button on:click={expenses += {name: name, price: price}, name = "", price = 0}>Add</button>
+    {:else}
+      <p>Type a name and a price above 0.</p>
     {/if}
     <ul>
       {#each expenses as expense}

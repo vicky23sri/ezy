@@ -341,11 +341,7 @@ impl Parser {
                         "on" => {
                             self.expect(Token::Assign, "`={...}` after the event")?;
                             self.expect(Token::LBrace, "`{` to start the action")?;
-                            let mut actions = vec![self.action()?];
-                            while *self.peek() == Token::Comma {
-                                self.next();
-                                actions.push(self.action()?);
-                            }
+                            let actions = self.actions(0)?;
                             self.expect(Token::RBrace, "`,` or `}` after the action")?;
                             element.events.push((what, actions));
                         }
@@ -550,12 +546,32 @@ impl Parser {
         Ok(Animation { trigger: trigger.unwrap_or(Trigger::Load), steps })
     }
 
-    fn action(&mut self) -> Result<Action, Error> {
+    /// Changes separated by `,`.
+    fn actions(&mut self, depth: usize) -> Result<Vec<Action>, Error> {
+        let mut actions = vec![self.action(depth)?];
+        while *self.peek() == Token::Comma {
+            self.next();
+            actions.push(self.action(depth)?);
+        }
+        Ok(actions)
+    }
+
+    fn action(&mut self, depth: usize) -> Result<Action, Error> {
         let pos = self.pos();
         let target = self.ident("a state name")?;
+        // A state may be called `if`, and then an operator follows it.
+        if target == "if" && !matches!(self.peek(), Token::Assign | Token::PlusAssign | Token::MinusAssign) {
+            if depth >= 20 {
+                return Err(Error::new(pos, "too many `if`s inside each other"));
+            }
+            let value = self.expr()?;
+            self.expect(Token::Colon, "`:` after the condition, as in `{if ready: count += 1}`")?;
+            let body = self.actions(depth + 1)?;
+            return Ok(Action { target: String::new(), op: Assign::If, value, body, pos });
+        }
         if target == "emit" && matches!(self.peek(), Token::Ident(_)) {
             let target = self.ident("a name after `emit`")?;
-            return Ok(Action { target, op: Assign::Emit, value: Expr::Number("0".into()), pos });
+            return Ok(Action { target, op: Assign::Emit, value: Expr::Number("0".into()), body: Vec::new(), pos });
         }
         let op_pos = self.pos();
         let op = match self.next() {
@@ -565,11 +581,31 @@ impl Parser {
             _ => return Err(Error::new(op_pos, "expected `=`, `+=` or `-=`")),
         };
         let value = self.expr()?;
-        Ok(Action { target, op, value, pos })
+        Ok(Action { target, op, value, body: Vec::new(), pos })
+    }
+
+    /// Comparisons joined by `and` and `or`; `and` binds tighter.
+    fn expr(&mut self) -> Result<Expr, Error> {
+        self.joined("or", Op::Or, |p| p.joined("and", Op::And, Self::comparison))
+    }
+
+    fn joined(&mut self, word: &str, op: Op, part: fn(&mut Self) -> Result<Expr, Error>) -> Result<Expr, Error> {
+        let mut left = part(self)?;
+        let mut count = 0;
+        while matches!(self.peek(), Token::Ident(w) if w == word) {
+            let pos = self.pos();
+            self.next();
+            count += 1;
+            if count > 100 {
+                return Err(Error::new(pos, "this expression is too long"));
+            }
+            left = Expr::Binary(Box::new(left), op, Box::new(part(self)?), pos);
+        }
+        Ok(left)
     }
 
     /// A value, or one comparison between two.
-    fn expr(&mut self) -> Result<Expr, Error> {
+    fn comparison(&mut self) -> Result<Expr, Error> {
         let left = self.sum()?;
         let Some(op) = comparison(self.peek()) else { return Ok(left) };
         let pos = self.pos();

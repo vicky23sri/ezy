@@ -351,6 +351,36 @@ impl Output {
         );
     }
 
+    /// The statements for some changes, noting which states they write to.
+    fn changes<'a>(&self, actions: &'a [Action], targets: &mut Vec<&'a str>) -> String {
+        let mut code = String::new();
+        for action in actions {
+            let (target, value) = (&action.target, expr(&action.value));
+            if action.op == Assign::If {
+                let body = self.changes(&action.body, targets);
+                code += &format!("if (truthy({value})) {{ {body}}} ");
+                continue;
+            }
+            // A list is replaced, never edited in place.
+            let list = self.lists.contains(target);
+            code += &match action.op {
+                Assign::Set => format!("s_{target} = {value};"),
+                // Blank text is not worth a place in a list.
+                Assign::Add if list => format!("if (!blank({value})) s_{target} = [...s_{target}, {value}];"),
+                Assign::Add => format!("s_{target} += {value};"),
+                Assign::Sub if list => format!("s_{target} = s_{target}.filter((x) => x !== {value});"),
+                Assign::Sub => format!("s_{target} -= {value};"),
+                Assign::Emit => unreachable!("replaced when components are expanded"),
+                Assign::If => unreachable!("handled above"),
+            };
+            code.push(' ');
+            if !targets.contains(&target.as_str()) {
+                targets.push(target);
+            }
+        }
+        code
+    }
+
     fn element(&mut self, element: &Element, place: &Place) {
         let id = self.id();
         self.js += &format!("const {id} = document.createElement({});\n", string(&element.tag));
@@ -388,30 +418,19 @@ impl Output {
         }
 
         for (event, actions) in &element.events {
-            let mut code = String::new();
-            let mut targets: Vec<&str> = Vec::new();
-            for action in actions {
-            let (target, value) = (&action.target, expr(&action.value));
-            // A list is replaced, never edited in place.
-            let list = self.lists.contains(target);
-            code += &match action.op {
-                Assign::Set => format!("s_{target} = {value};"),
-                // Blank text is not worth a place in a list.
-                Assign::Add if list => format!("if (!blank({value})) s_{target} = [...s_{target}, {value}];"),
-                Assign::Add => format!("s_{target} += {value};"),
-                Assign::Sub if list => format!("s_{target} = s_{target}.filter((x) => x !== {value});"),
-                Assign::Sub => format!("s_{target} -= {value};"),
-                Assign::Emit => unreachable!("replaced when components are expanded"),
+            let code = match actions.as_slice() {
+                // Nothing to redraw or save unless the condition holds.
+                [only] if only.op == Assign::If => {
+                    let mut targets = Vec::new();
+                    let body = self.changes(&only.body, &mut targets);
+                    format!("if (truthy({})) {{ {body}{}}} ", expr(&only.value), redraw(&targets))
+                }
+                _ => {
+                    let mut targets = Vec::new();
+                    let body = self.changes(actions, &mut targets);
+                    format!("{body}{}", redraw(&targets))
+                }
             };
-            code.push(' ');
-            if !targets.contains(&target.as_str()) {
-                targets.push(target);
-            }
-            }
-            // Redraw only after every change is made.
-            for target in targets {
-                code += &format!("changed({}); ", string(target));
-            }
             // Enter that only confirms an input method's suggestion is not a press.
             let (name, args, guard) = match event.as_str() {
                 "enter" => ("keydown", "e", "if (e.key !== \"Enter\" || e.isComposing) return; "),
@@ -444,6 +463,11 @@ impl Output {
             );
         }
     }
+}
+
+/// Redraw only after every change is made.
+fn redraw(targets: &[&str]) -> String {
+    targets.iter().map(|target| format!("changed({}); ", string(target))).collect()
 }
 
 /// A test that one loaded item is what `load ... as` promises.
@@ -550,6 +574,8 @@ fn expr(value: &Expr) -> String {
         Expr::Binary(left, op, right, _) => {
             let (left, right) = (expr(left), expr(right));
             let compare = match op {
+                Op::And => return format!("Number(truthy({left}) && truthy({right}))"),
+                Op::Or => return format!("Number(truthy({left}) || truthy({right}))"),
                 Op::Add => return format!("({left} + {right})"),
                 Op::Sub => return format!("({left} - {right})"),
                 Op::Eq => "===",

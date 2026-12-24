@@ -227,6 +227,10 @@ fn check_bind(element: &Element, target: &str, pos: Pos, names: &Names, states: 
 }
 
 fn check_action(action: &Action, names: &Names, states: &HashSet<String>) -> Result<(), Error> {
+    if action.op == Assign::If {
+        type_of(&action.value, names)?;
+        return action.body.iter().try_for_each(|inner| check_action(inner, names, states));
+    }
     let target = lookup(&action.target, action.pos, names)?;
     if !states.contains(&action.target) {
         return Err(Error::new(action.pos, format!("`{}` is a list item and cannot be changed", action.target)));
@@ -246,6 +250,7 @@ fn check_action(action: &Action, names: &Names, states: &HashSet<String>) -> Res
         (Assign::Add, Type::One(Scalar::Text), Type::One(Scalar::Text | Scalar::Number)) => return Ok(()),
         (Assign::Add, _, _) => "these cannot be added",
         (Assign::Emit, _, _) => "`emit` works only inside a component",
+        (Assign::If, _, _) => unreachable!("handled above"),
         (Assign::Sub, a, b) if a == NUMBER && b == NUMBER => return Ok(()),
         (Assign::Sub, _, _) => "`-=` works only on numbers and lists",
     };
@@ -269,6 +274,12 @@ fn type_of(expr: &Expr, names: &Names) -> Result<Type, Error> {
             t if t == NUMBER => Ok(NUMBER),
             _ => Err(Error::new(*pos, "`-` works only on numbers")),
         },
+        // Anything `#if` accepts can be joined.
+        Expr::Binary(left, Op::And | Op::Or, right, _) => {
+            type_of(left, names)?;
+            type_of(right, names)?;
+            Ok(NUMBER)
+        }
         Expr::Binary(left, op, right, pos) => match (type_of(left, names)?, type_of(right, names)?, op) {
             (Type::One(Scalar::Record(_)), _, _) | (_, Type::One(Scalar::Record(_)), _) => {
                 Err(Error::new(*pos, "use a field of the record, as in `user.name`"))
