@@ -325,3 +325,17 @@ fn saved_values() {
     assert!(error("component A { saved n = 0 view { } } view { <A /> }").contains("only at the top"));
     assert!(error("saved n = 0 state n = 1 view { }").contains("declared twice"));
 }
+
+#[test]
+fn sums() {
+    let js = compile("state n = [] as numbers state e = [] as {name, price: number} view { {sum(n)} {sum(e.price) + 1} {#if sum(e.price) > 100} big {/if} }").unwrap();
+    assert!(js.contains("total(s_n)") && js.contains("total(s_e.map((x) => x[\"price\"]))"), "{js}");
+    assert!(js.contains("[\"e\"]"), "{js}");
+    assert!(compile("component T(v) { view { {v} } } state n = [1] view { <T v={sum(n)} /> }").is_ok());
+    assert!(compile("state sum = 1 view { {sum} }").is_ok());
+    for bad in ["state n = [\"a\"] view { {sum(n)} }", "state n = 1 view { {sum(n)} }", "state e = [{p: \"x\"}] view { {sum(e.p)} }", "state e = [{p: 1}] view { {sum(e)} }"] {
+        assert!(error(bad).contains("adds numbers"), "{bad}");
+    }
+    assert!(error("state e = [{p: 1}] view { {sum(e.q)} }").contains("no field `q`"));
+    assert!(error("state n = [1] view { {sum(n} }").contains("close `sum(`"));
+}

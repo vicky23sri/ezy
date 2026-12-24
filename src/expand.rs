@@ -232,6 +232,7 @@ fn expr(value: &Expr, scope: Option<&Scope>) -> Result<Expr, Error> {
             let fields = fields.iter().map(|(n, v)| Ok((n.clone(), expr(v, scope)?))).collect::<Result<_, Error>>()?;
             Expr::Record(fields, *pos)
         }
+        Expr::Sum(list, field, pos) => Expr::Sum(Box::new(expr(list, scope)?), field.clone(), *pos),
         Expr::Field(record, name, pos) => Expr::Field(Box::new(expr(record, scope)?), name.clone(), *pos),
     })
 }

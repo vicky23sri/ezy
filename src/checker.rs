@@ -303,6 +303,23 @@ fn type_of(expr: &Expr, names: &Names) -> Result<Type, Error> {
                 None => Err(Error::new(*pos, format!("this record has no field `{field}`"))),
             }
         }
+        Expr::Sum(list, field, pos) => {
+            let kind = type_of(list, names)?;
+            let adds_up = match (kind, field) {
+                (Type::List(Scalar::Number) | Type::Empty, None) => true,
+                (Type::List(Scalar::Record(shape)), Some(field)) => {
+                    match names.shapes.borrow()[shape].iter().find(|f| f.name == *field) {
+                        Some(found) => found.number,
+                        None => return Err(Error::new(*pos, format!("this record has no field `{field}`"))),
+                    }
+                }
+                _ => false,
+            };
+            if !adds_up {
+                return Err(Error::new(*pos, "`sum` adds numbers, as in `sum(scores)` or `sum(expenses.price)`"));
+            }
+            Ok(NUMBER)
+        }
         Expr::List(items, pos) => {
             let mut kind = None;
             for item in items {

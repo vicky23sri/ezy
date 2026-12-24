@@ -35,6 +35,7 @@ view {
       {/each}
     </ul>
     {#if expenses}
+      <p><b>Total: {sum(expenses.price)}</b></p>
       <p>Red rows cost 1000 or more.</p>
     {:else}
       <p>No expenses yet.</p>

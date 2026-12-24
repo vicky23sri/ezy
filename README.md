@@ -56,6 +56,13 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - Loading needs a server, so it does not work when `dist/index.html` is opened as a file.
 - Another website's address works only if that site allows it (CORS).
 
+### Totals
+
+    <p>Total: {sum(expenses.price)}</p>
+
+- `sum(list)` adds a list of numbers; `sum(list.field)` adds one number field of each record.
+- It updates when the list changes. An empty list gives 0.
+
 ### Saving data
 
     saved expenses = [] as {name, price: number}

@@ -62,6 +62,8 @@ function keep(name, get) {
     }
   });
 }
+// Rounded to 15 digits, so that 0.1 and 0.2 add up to 0.3.
+const total = (list) => Number(list.reduce((sum, x) => sum + x, 0).toPrecision(15));
 // Text that is empty or only spaces.
 const blank = (value) => typeof value === "string" && value.trim() === "";
 // What `#if` counts as true.
@@ -526,6 +528,7 @@ fn names_in(value: &Expr, names: &mut Vec<String>) {
         Expr::List(items, _) => items.iter().for_each(|item| names_in(item, names)),
         Expr::Record(fields, _) => fields.iter().for_each(|(_, value)| names_in(value, names)),
         Expr::Field(record, _, _) => names_in(record, names),
+        Expr::Sum(list, _, _) => names_in(list, names),
         Expr::Number(_) | Expr::Str(_) => {}
     }
 }
@@ -565,6 +568,10 @@ fn expr(value: &Expr) -> String {
             let fields: Vec<String> = fields.iter().map(|(n, v)| format!("[{}]: {}", string(n), expr(v))).collect();
             format!("{{ {} }}", fields.join(", "))
         }
+        Expr::Sum(list, field, _) => match field {
+            Some(field) => format!("total({}.map((x) => x[{}]))", expr(list), string(field)),
+            None => format!("total({})", expr(list)),
+        },
         Expr::Field(record, name, _) => format!("{}[{}]", expr(record), string(name)),
     }
 }

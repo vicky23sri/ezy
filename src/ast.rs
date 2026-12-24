@@ -38,6 +38,8 @@ pub enum Expr {
     Record(Vec<(String, Expr)>, Pos),
     /// `user.name`
     Field(Box<Expr>, String, Pos),
+    /// `sum(scores)`, or `sum(expenses.price)` with the field to add up.
+    Sum(Box<Expr>, Option<String>, Pos),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

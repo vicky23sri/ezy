@@ -606,6 +606,15 @@ impl Parser {
         match self.next() {
             Token::Number(n) => Ok(Expr::Number(n)),
             Token::Str(s) => Ok(Expr::Str(s)),
+            Token::Ident(name) if name == "sum" && *self.peek() == Token::LParen => {
+                self.next();
+                let inner = self.expr()?;
+                self.expect(Token::RParen, "`)` to close `sum(`")?;
+                Ok(match inner {
+                    Expr::Field(list, field, _) => Expr::Sum(list, Some(field), pos),
+                    list => Expr::Sum(Box::new(list), None, pos),
+                })
+            }
             Token::Ident(name) => {
                 let value = Expr::Name(name, pos);
                 if *self.peek() != Token::Dot {
