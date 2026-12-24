@@ -15,6 +15,8 @@ pub struct App {
 
 #[derive(Debug, Clone)]
 pub struct State {
+    /// `saved` instead of `state`: the browser remembers it.
+    pub saved: bool,
     /// The address, for `load name = "url"`.
     pub load: Option<String>,
     /// What `as ...` says an empty list will hold.

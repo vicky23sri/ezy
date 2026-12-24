@@ -1,0 +1,43 @@
+// Expense tracker. Change anything and save: the page reloads.
+state name = ""
+state price = 0
+saved expenses = [] as {name, price: number}
+
+style {
+  body { font-family: system-ui, sans-serif; background: #f4f4f8; }
+  .card { max-width: 24rem; margin: 3rem auto; padding: 1.5rem; background: white; border-radius: 12px; }
+  input { width: 100%; box-sizing: border-box; padding: 0.5rem; margin-bottom: 0.5rem; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; gap: 0.5rem; padding: 0.5rem; margin: 0.3rem 0; background: #eef; border-radius: 6px; }
+  li span { flex: 1; }
+  .big { background: #fde2e2; }
+}
+
+view {
+  <div class="card" animate:fade>
+    <h1>Expenses</h1>
+    <input bind={name} placeholder="What did you buy?">
+    <input bind={price} placeholder="Price">
+    {#if name == ""}
+      <p>Type a name to add an expense.</p>
+    {:else if price <= 0}
+      <p>Enter a price above 0.</p>
+    {:else}
+      <button on:click={expenses += {name: name, price: price}, name = "", price = 0}>Add</button>
+    {/if}
+    <ul>
+      {#each expenses as expense}
+        <li class:big={expense.price >= 1000} animate:slide leave:fade={0.3s} animate:move={0.3s}>
+          <span>{expense.name}</span>
+          <b>{expense.price}</b>
+          <button on:click={expenses -= expense}>x</button>
+        </li>
+      {/each}
+    </ul>
+    {#if expenses}
+      <p>Red rows cost 1000 or more.</p>
+    {:else}
+      <p>No expenses yet.</p>
+    {/if}
+  </div>
+}

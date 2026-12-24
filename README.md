@@ -56,6 +56,18 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - Loading needs a server, so it does not work when `dist/index.html` is opened as a file.
 - Another website's address works only if that site allows it (CORS).
 
+### Saving data
+
+    saved expenses = [] as {name, price: number}
+
+- `saved` works like `state`, and the browser remembers the value after a refresh.
+- It is kept in this browser only (`localStorage`), not on a server.
+- It works at the top of the app, not inside a component.
+- If you change what the value holds, such as adding a record field, the old data no longer fits:
+  the app starts from the new starting value, and the next change replaces the old data.
+- Two open tabs do not update each other.
+- Do not save passwords or other secrets this way.
+
 ### Records
 
     load users = "users.json" as {name, age: number}

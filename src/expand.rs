@@ -191,7 +191,7 @@ impl<'a> Expander<'a> {
             if scope.names.insert(state.name.clone(), Expr::Name(renamed.clone(), state.pos)).is_some() {
                 return Err(Error::new(state.pos, format!("`{}` is declared twice", state.name)));
             }
-            states.push(State { load: None, of: state.of.clone(), name: renamed, value, pos: state.pos });
+            states.push(State { saved: false, load: None, of: state.of.clone(), name: renamed, value, pos: state.pos });
         }
 
         self.inside.push(component.name.as_str());

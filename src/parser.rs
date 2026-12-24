@@ -61,6 +61,7 @@ impl Parser {
             let pos = self.pos();
             match self.ident("`state` or `view`")?.as_str() {
                 "state" => states.push(self.state()?),
+                "saved" => states.push(State { saved: true, ..self.state()? }),
                 "load" => states.push(self.load()?),
                 "component" => components.push(self.component()?),
                 "use" => {
@@ -87,7 +88,7 @@ impl Parser {
                     styles += &css;
                 }
                 other => {
-                    return Err(Error::new(pos, format!("expected `use`, `load`, `state`, `style`, `animation`, `component` or `view`, found `{other}`")));
+                    return Err(Error::new(pos, format!("expected `use`, `load`, `state`, `saved`, `style`, `animation`, `component` or `view`, found `{other}`")));
                 }
             }
         }
@@ -106,7 +107,7 @@ impl Parser {
         if of.is_some() && !matches!(&value, Expr::List(items, _) if items.is_empty()) {
             return Err(Error::new(pos, "`as` describes an empty list, as in `state users = [] as {name}`"));
         }
-        Ok(State { load: None, of, name, value, pos })
+        Ok(State { saved: false, load: None, of, name, value, pos })
     }
 
     /// An optional `as numbers` or `as {name, age: number}`.
@@ -160,7 +161,7 @@ impl Parser {
             return Err(Error::new(at, "expected an address in quotes, like \"users.json\""));
         };
         let of = self.item_type()?;
-        Ok(State { load: Some(url), of, name, value: Expr::List(Vec::new(), pos), pos })
+        Ok(State { saved: false, load: Some(url), of, name, value: Expr::List(Vec::new(), pos), pos })
     }
 
     /// What follows the word `component`.
@@ -193,6 +194,7 @@ impl Parser {
             let pos = self.pos();
             match self.ident("`state`, `view` or `}`")?.as_str() {
                 "state" => states.push(self.state()?),
+                "saved" => return Err(Error::new(pos, "`saved` works only at the top of the app, not inside a component")),
                 "view" if view.is_none() => {
                     self.expect(Token::LBrace, "`{` after `view`")?;
                     view = Some(self.nodes()?);

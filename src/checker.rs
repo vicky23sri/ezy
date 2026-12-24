@@ -49,6 +49,9 @@ impl Names {
 pub struct Kinds {
     pub numbers: HashSet<String>,
     pub lists: HashSet<String>,
+    /// What each `saved` value must look like when it is read back:
+    /// whether it is a list, and what it (or each item) holds.
+    pub saved: HashMap<String, (bool, Item)>,
 }
 
 fn declare(state: &State, names: &mut Names, kinds: &mut Kinds) -> Result<(), Error> {
@@ -62,6 +65,19 @@ fn declare(state: &State, names: &mut Names, kinds: &mut Kinds) -> Result<(), Er
         }),
         kind => kind,
     };
+    if state.saved {
+        let (list, scalar) = match kind {
+            Type::One(scalar) => (false, scalar),
+            Type::List(scalar) => (true, scalar),
+            Type::Empty => unreachable!("an empty list was given a kind above"),
+        };
+        let item = match scalar {
+            Scalar::Number => Item::Number,
+            Scalar::Text => Item::Text,
+            Scalar::Record(shape) => Item::Record(names.shapes.borrow()[shape].clone()),
+        };
+        kinds.saved.insert(state.name.clone(), (list, item));
+    }
     match kind {
         NUMBER => kinds.numbers.insert(state.name.clone()),
         Type::List(_) => kinds.lists.insert(state.name.clone()),

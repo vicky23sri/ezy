@@ -314,3 +314,14 @@ fn records() {
         let _ = compile(&source[..end]);
     }
 }
+
+#[test]
+fn saved_values() {
+    let js = compile("saved n = 1 saved name = \"\" saved list = [] as {name, price: number} state other = 2 view { {n} {name} {other} {#each list as x} {x.name} {/each} }").unwrap();
+    assert!(js.contains("restore(\"n\", (x) => typeof x === \"number\", 1);\nkeep(\"n\""), "{js}");
+    assert!(js.contains("restore(\"name\", (x) => typeof x === \"string\""), "{js}");
+    assert!(js.contains("Array.isArray(x) && x.every((x) => x !== null") && js.contains("typeof x[\"price\"] === \"number\""), "{js}");
+    assert!(js.contains("let s_other = 2;") && !js.contains("keep(\"other\""), "{js}");
+    assert!(error("component A { saved n = 0 view { } } view { <A /> }").contains("only at the top"));
+    assert!(error("saved n = 0 state n = 1 view { }").contains("declared twice"));
+}
