@@ -147,7 +147,7 @@ fn check_animations(nodes: &[Node], declared: &HashSet<&str>, removable: bool) -
                 for step in element.animations.iter().flat_map(|a| &a.steps).chain(&element.leave) {
                     if let Kind::Custom(name) = &step.kind {
                         if !declared.contains(name.as_str()) {
-                            let message = format!("unknown animation `{name}` (use fade, slide, scale, rotate, or declare `animation {name}`)");
+                            let message = format!("unknown animation `{name}` (use fade, slide, scale, rotate, flip, or declare `animation {name}`)");
                             return Err(Error::new(step.pos, message));
                         }
                     }

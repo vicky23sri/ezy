@@ -368,3 +368,14 @@ fn pages() {
     assert!(error("view { <pages /> }").contains("at least one `page`"));
     assert!(error("page \"/\" { <a href=\"/nope\">x</a> }").contains("no `page \"/nope\"`"));
 }
+
+#[test]
+fn flip_and_tilt() {
+    let js = compile("component C { view { <div animate:tilt={25deg}>a</div> } } view { <div animate:flip={0.6s hover} animate:tilt>x</div> <C /> }").unwrap();
+    assert!(js.contains("rotateY(-180deg)") && js.contains(", 10);\n") && js.contains(", 25);\n"), "{js}");
+    for bad in ["{0deg}", "{90deg}", "{1s}", "{x}"] {
+        assert!(error(&format!("view {{ <div animate:tilt={bad}></div> }}")).contains("takes an angle"), "{bad}");
+    }
+    assert!(error("view { <div animate:tilt animate:tilt></div> }").contains("already has"));
+    assert!(error("animation flip { from \"opacity: 0\" to \"opacity: 1\" } view { }").contains("already used"));
+}

@@ -23,11 +23,14 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - `state name = value` holds a number or text.
 - `{value}` shows it; `+` and `-` work.
 - `on:click={name += 1}` changes it. `=` and `-=` work too.
-- `animate:fade`, `slide`, `scale` or `rotate` adds an animation.
+- `animate:fade`, `slide`, `scale`, `rotate` or `flip` (a turn in 3D) adds an animation.
   Options: `{0.3s delay 0.1s ease-out hover}`. Skipped if the system asks for reduced motion.
 - The trigger is `load` (default), `hover`, `click`, or `scroll` (plays once, when first seen).
   A tag can have one animation per trigger.
-- `slide`, `scale` and `rotate` do nothing on inline tags such as `<span>`.
+- `slide`, `scale`, `rotate` and `flip` do nothing on inline tags such as `<span>`.
+- `animate:tilt` leans a box in 3D under the pointer; `animate:tilt={25deg}` leans further (1 to 45,
+  normally 10). It sets the tag's `transform` and `transition`, replacing your own on that tag.
+  See `examples/3d.ezy`.
 
 ### Inputs and several changes
 

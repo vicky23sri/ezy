@@ -76,6 +76,7 @@ impl<'a> Expander<'a> {
             && element.animations.is_empty()
             && element.leave.is_none()
             && element.glide.is_none()
+            && element.tilt.is_none()
             && element.stagger_ms == 0;
         if !plain {
             return Err(Error::new(element.pos, "write it as just `<slot />`"));
@@ -134,6 +135,7 @@ impl<'a> Expander<'a> {
                     animations: element.animations.clone(),
                     leave: element.leave.clone(),
                     glide: element.glide.clone(),
+                    tilt: element.tilt,
                     stagger_ms: element.stagger_ms,
                     children: self.nodes(&element.children, scope)?,
                     pos: element.pos,

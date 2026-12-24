@@ -64,6 +64,18 @@ function keep(name, get) {
 }
 // Rounded to 15 digits, so that 0.1 and 0.2 add up to 0.3.
 const total = (list) => Number(list.reduce((sum, x) => sum + x, 0).toPrecision(15));
+// The side under the pointer sinks, as if pressed.
+function tilt(el, degrees) {
+  if (!motion) return;
+  el.style.transition = "transform 0.15s ease-out";
+  el.addEventListener("pointermove", (e) => {
+    const box = el.getBoundingClientRect();
+    const x = (2 * (e.clientX - box.x)) / box.width - 1;
+    const y = (2 * (e.clientY - box.y)) / box.height - 1;
+    el.style.transform = `perspective(600px) rotateX(${-y * degrees}deg) rotateY(${x * degrees}deg)`;
+  });
+  el.addEventListener("pointerleave", () => (el.style.transform = ""));
+}
 // Text that is empty or only spaces.
 const blank = (value) => typeof value === "string" && value.trim() === "";
 // What `#if` counts as true.
@@ -482,6 +494,9 @@ impl Output {
                 string(&step.easing)
             );
         }
+        if let Some(degrees) = element.tilt {
+            self.js += &format!("tilt({id}, {degrees});\n");
+        }
         if let Some(step) = &element.glide {
             self.js += &format!(
                 "{id}.dataset.ezyMove = \"\";\n{id}.ezyMove = {{ duration: {}, delay: {}, easing: {}, fill: \"backwards\" }};\n",
@@ -529,6 +544,7 @@ fn keyframes_of(kind: &Kind, custom: &HashMap<String, String>) -> String {
         Kind::Slide => "[{ opacity: 0, translate: \"0 24px\" }, { opacity: 1, translate: \"0 0\" }]".into(),
         Kind::Scale => "[{ opacity: 0, scale: \"0.8\" }, { opacity: 1, scale: \"1\" }]".into(),
         Kind::Rotate => "[{ rotate: \"-180deg\" }, { rotate: \"0deg\" }]".into(),
+        Kind::Flip => "[{ transform: \"perspective(600px) rotateY(-180deg)\" }, { transform: \"perspective(600px) rotateY(0deg)\" }]".into(),
         Kind::Custom(name) => custom[name].clone(),
     }
 }

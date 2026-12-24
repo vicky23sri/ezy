@@ -115,6 +115,8 @@ pub struct Element {
     pub animations: Vec<Animation>,
     /// Played backwards before the element is removed.
     pub leave: Option<Step>,
+    /// `animate:tilt`: the most it leans toward the pointer, in degrees.
+    pub tilt: Option<u32>,
     /// How the element glides when the page around it changes.
     pub glide: Option<Step>,
     /// Extra delay between one child's animation and the next, in milliseconds.
@@ -159,6 +161,8 @@ pub enum Kind {
     Slide,
     Scale,
     Rotate,
+    /// A turn around the upright axis, seen in 3D.
+    Flip,
     Custom(String),
 }
 

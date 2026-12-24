@@ -341,6 +341,7 @@ impl Parser {
             animations: Vec::new(),
             leave: None,
             glide: None,
+            tilt: None,
             stagger_ms: 0,
             children: Vec::new(),
         };
@@ -373,6 +374,22 @@ impl Parser {
                             };
                             element.stagger_ms =
                                 time.ok_or_else(|| Error::new(pos, "`animate:stagger` needs a time, like {0.1s}"))?;
+                        }
+                        "animate" if what == "tilt" => {
+                            let mut degrees = Some(10);
+                            if *self.peek() == Token::Assign {
+                                self.next();
+                                degrees = match self.next() {
+                                    Token::Raw(text) => text.trim().strip_suffix("deg").and_then(|n| n.parse().ok()),
+                                    _ => None,
+                                };
+                            }
+                            let Some(degrees) = degrees.filter(|d| (1..=45).contains(d)) else {
+                                return Err(Error::new(pos, "`animate:tilt` takes an angle from {1deg} to {45deg}"));
+                            };
+                            if element.tilt.replace(degrees).is_some() {
+                                return Err(Error::new(pos, "this tag already has `animate:tilt`"));
+                            }
                         }
                         "animate" if what == "move" => {
                             if element.glide.is_some() {
@@ -447,6 +464,7 @@ impl Parser {
             && (element.bind.is_some()
                 || !element.classes.is_empty()
                 || element.glide.is_some()
+                || element.tilt.is_some()
                 || element.leave.is_some()
                 || element.stagger_ms > 0
                 || !element.animations.is_empty())
@@ -732,7 +750,7 @@ impl Parser {
 const EASINGS: &[&str] = &["linear", "ease", "ease-in", "ease-out", "ease-in-out"];
 
 const RESERVED: &[&str] = &[
-    "fade", "slide", "scale", "rotate", "stagger", "move", "then", "delay", "load", "hover", "click", "scroll", "linear",
+    "fade", "slide", "scale", "rotate", "flip", "tilt", "stagger", "move", "then", "delay", "load", "hover", "click", "scroll", "linear",
     "ease", "from", "to",
 ];
 
@@ -742,6 +760,7 @@ fn step(name: &str, pos: Pos) -> Step {
         "slide" => Kind::Slide,
         "scale" => Kind::Scale,
         "rotate" => Kind::Rotate,
+        "flip" => Kind::Flip,
         other => Kind::Custom(other.into()),
     };
     Step { kind, duration_ms: 400, delay_ms: 0, easing: "ease".into(), pos }
