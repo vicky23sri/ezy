@@ -2,6 +2,8 @@ use crate::error::Pos;
 
 #[derive(Debug, Default)]
 pub struct App {
+    /// The addresses of the `page`s. Their content is already part of `view`.
+    pub pages: Vec<String>,
     /// `use "path"` lines.
     pub uses: Vec<(String, Pos)>,
     pub has_view: bool,
@@ -12,6 +14,9 @@ pub struct App {
     pub states: Vec<State>,
     pub view: Vec<Node>,
 }
+
+/// The state that holds the current address. Nothing you write can have a `$`.
+pub const ROUTE: &str = "route$";
 
 #[derive(Debug, Clone)]
 pub struct State {
@@ -183,6 +188,7 @@ impl App {
         self.keyframes.extend(other.keyframes);
         self.states.extend(other.states);
         self.view.extend(other.view);
+        self.pages.extend(other.pages);
     }
 }
 

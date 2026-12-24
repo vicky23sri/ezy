@@ -57,6 +57,7 @@ impl Parser {
         let mut styles = String::new();
         let mut components = Vec::new();
         let mut uses = Vec::new();
+        let mut pages: Vec<(String, Pos, Vec<Node>)> = Vec::new();
         while *self.peek() != Token::Eof {
             let pos = self.pos();
             match self.ident("`state` or `view`")?.as_str() {
@@ -79,6 +80,23 @@ impl Parser {
                     view = Some(self.nodes()?);
                     self.expect(Token::RBrace, "`}` to close `view`")?;
                 }
+                "page" => {
+                    let at = self.pos();
+                    let Token::Str(path) = self.next() else {
+                        return Err(Error::new(at, "write it as `page \"/about\" { ... }`"));
+                    };
+                    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_/".contains(c);
+                    if !path.starts_with('/') || path.starts_with("//") || !path.chars().all(plain) {
+                        return Err(Error::new(at, "an address starts with `/` and uses a-z, 0-9, `-` and `_`"));
+                    }
+                    if pages.iter().any(|(other, ..)| *other == path) {
+                        return Err(Error::new(at, format!("there are two pages at `{path}`")));
+                    }
+                    self.expect(Token::LBrace, "`{` after the address")?;
+                    let nodes = self.nodes()?;
+                    self.expect(Token::RBrace, "`}` to close `page`")?;
+                    pages.push((path, pos, nodes));
+                }
                 "animation" => keyframes.push(self.keyframes()?),
                 "style" => {
                     let pos = self.pos();
@@ -88,13 +106,14 @@ impl Parser {
                     styles += &css;
                 }
                 other => {
-                    return Err(Error::new(pos, format!("expected `use`, `load`, `state`, `saved`, `style`, `animation`, `component` or `view`, found `{other}`")));
+                    return Err(Error::new(pos, format!("expected `use`, `load`, `state`, `saved`, `style`, `animation`, `component`, `page` or `view`, found `{other}`")));
                 }
             }
         }
-        let has_view = view.is_some();
+        let has_view = view.is_some() || !pages.is_empty();
+        let paths = add_pages(&mut view, pages, &mut states)?;
         let view = view.unwrap_or_default();
-        Ok(App { uses, has_view, components, styles, keyframes, states, view })
+        Ok(App { pages: paths, uses, has_view, components, styles, keyframes, states, view })
     }
 
     /// What follows the word `state`.
@@ -755,6 +774,55 @@ fn styles(css: &str, pos: Pos) -> Result<Vec<(String, String)>, Error> {
         return Err(Error::new(pos, "this step has no styles"));
     }
     Ok(out)
+}
+
+/// Each page becomes `{#if route == "/its-address"}`, put where the view says `<pages />`.
+fn add_pages(view: &mut Option<Vec<Node>>, pages: Vec<(String, Pos, Vec<Node>)>, states: &mut Vec<State>) -> Result<Vec<String>, Error> {
+    let Some(&(_, pos, _)) = pages.first() else { return Ok(Vec::new()) };
+    if !pages.iter().any(|(path, ..)| path == "/") {
+        return Err(Error::new(pos, "one page needs the address `/`, to start on"));
+    }
+    let paths = pages.iter().map(|(path, ..)| path.clone()).collect();
+    let shown: Vec<Node> = pages
+        .into_iter()
+        .map(|(path, pos, nodes)| {
+            let route = Expr::Name(ROUTE.into(), pos);
+            let here = Expr::Binary(Box::new(route), Op::Eq, Box::new(Expr::Str(path)), pos);
+            Node::If(here, nodes, Vec::new())
+        })
+        .collect();
+    match view {
+        None => *view = Some(shown),
+        Some(nodes) => {
+            if place_pages(nodes, &shown) != 1 {
+                return Err(Error::new(pos, "with pages, the `view` needs one `<pages />` to say where they go"));
+            }
+        }
+    }
+    let value = Expr::Str("/".into());
+    states.insert(0, State { saved: false, load: None, of: None, name: ROUTE.into(), value, pos });
+    Ok(paths)
+}
+
+/// Replaces `<pages />` with the pages, and counts how often it was there.
+fn place_pages(nodes: &mut Vec<Node>, pages: &[Node]) -> usize {
+    let mut found = 0;
+    let mut i = 0;
+    while i < nodes.len() {
+        match &mut nodes[i] {
+            Node::Element(element) if element.tag == "pages" => {
+                nodes.splice(i..=i, pages.iter().cloned());
+                found += 1;
+                i += pages.len();
+                continue;
+            }
+            Node::Element(element) => found += place_pages(&mut element.children, pages),
+            Node::If(_, shown, hidden) => found += place_pages(shown, pages) + place_pages(hidden, pages),
+            _ => {}
+        }
+        i += 1;
+    }
+    found
 }
 
 fn comparison(token: &Token) -> Option<Op> {

@@ -1,0 +1,31 @@
+// Two pages that share a menu and one saved value.
+saved visits = 0
+
+style {
+  body { font-family: system-ui, sans-serif; max-width: 24rem; margin: 2rem auto; }
+  nav { display: flex; gap: 1rem; }
+  a[aria-current] { font-weight: bold; }
+}
+
+view {
+  <nav>
+    <a href="/">Home</a>
+    <a href="/about">About</a>
+  </nav>
+  <pages />
+}
+
+page "/" {
+  <section animate:fade>
+    <h1>Home</h1>
+    <button on:click={visits += 1}>Count: {visits}</button>
+  </section>
+}
+
+page "/about" {
+  <section animate:slide leave:fade={0.2s}>
+    <h1>About</h1>
+    <p>You counted to {visits} on the home page.</p>
+    <a href="/">Back home</a>
+  </section>
+}

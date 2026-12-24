@@ -353,3 +353,18 @@ fn and_or_and_guarded_events() {
     let deep = format!("state n = 0 view {{ <p on:click={{{}n += 1}}></p> }}", "if n: ".repeat(5000));
     assert!(error(&deep).contains("too many"));
 }
+
+#[test]
+fn pages() {
+    let js = compile("view { <nav><a href=\"/about\">About</a> <a href=\"/f.pdf\">f</a></nav> <pages /> } page \"/\" { <p leave:fade={0.2s}>home</p> } page \"/about\" { about }").unwrap();
+    assert!(js.contains("const pages = [\"/\", \"/about\"];") && js.contains("\"hashchange\""), "{js}");
+    assert!(js.contains("setAttribute(\"href\", \"#/about\")") && js.contains("\"/f.pdf\""), "{js}");
+    assert!(compile("page \"/\" { hi }").is_ok());
+    assert!(!compile("view { hi }").unwrap().contains("hashchange"));
+    assert!(error("page \"/a\" { }").contains("address `/`"));
+    assert!(error("page \"/\" { } page \"/\" { }").contains("two pages"));
+    assert!(error("page \"/A b\" { }").contains("starts with `/`"));
+    assert!(error("view { } page \"/\" { }").contains("`<pages />`"));
+    assert!(error("view { <pages /> }").contains("at least one `page`"));
+    assert!(error("page \"/\" { <a href=\"/nope\">x</a> }").contains("no `page \"/nope\"`"));
+}

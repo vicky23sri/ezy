@@ -249,9 +249,13 @@ impl Lexer {
                     Token::Raw(self.css(pos)?)
                 }
                 '{' => {
-                    // `view {` opens markup; any other `{` opens code.
+                    // `view {` and `page "/" {` open markup; any other `{` opens code.
                     let is_view = mode == Mode::Code
-                        && matches!(self.tokens.last(), Some((Token::Ident(s), _)) if s == "view");
+                        && match self.tokens.as_slice() {
+                            [.., (Token::Ident(word), _), (Token::Str(_), _)] => word == "page" && self.modes.len() == 1,
+                            [.., (Token::Ident(word), _)] => word == "view",
+                            _ => false,
+                        };
                     self.modes.push(if is_view { Mode::Children } else { Mode::Code });
                     Token::LBrace
                 }

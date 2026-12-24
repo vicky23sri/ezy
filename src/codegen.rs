@@ -194,6 +194,7 @@ struct Output {
     lists: HashSet<String>,
     numbers: HashSet<String>,
     keyframes: HashMap<String, String>,
+    pages: Vec<String>,
     next_id: usize,
 }
 
@@ -204,11 +205,20 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
         lists: kinds.lists.clone(),
         numbers: kinds.numbers.clone(),
         keyframes: app.keyframes.iter().map(|k| (k.name.clone(), frames(k))).collect(),
+        pages: app.pages.clone(),
         next_id: 0,
     };
     out.js += RUNTIME;
     for state in &app.states {
         let (name, start) = (&state.name, expr(&state.value));
+        if name == ROUTE {
+            let pages: Vec<String> = app.pages.iter().map(|p| string(p)).collect();
+            out.js += &format!(
+                "const pages = [{}];\n// `#/about` is the page at `/about`. Other `#` links jump within a page.\nconst address = (now) => {{\n  const path = location.hash.slice(1);\n  if (path && !path.startsWith(\"/\")) return now;\n  return pages.includes(path) ? path : \"/\";\n}};\nlet s_{name} = address(\"/\");\n",
+                pages.join(", ")
+            );
+            continue;
+        }
         let Some((list, item)) = kinds.saved.get(name) else {
             out.js += &format!("let s_{name} = {start};\n");
             continue;
@@ -230,6 +240,12 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
         out.node(node, &place);
     }
     out.js += "document.body.append(page);\nflush();\n";
+    if !app.pages.is_empty() {
+        out.js += &format!(
+            "addEventListener(\"hashchange\", () => {{\n  const next = address(s_{ROUTE});\n  if (next === s_{ROUTE}) return;\n  s_{ROUTE} = next;\n  reflow(() => changed({}));\n  flush();\n  scrollTo(0, 0);\n}});\n",
+            string(ROUTE)
+        );
+    }
     for state in &app.states {
         if let Some(load) = &state.load {
             out.js += &format!(
@@ -385,7 +401,19 @@ impl Output {
         let id = self.id();
         self.js += &format!("const {id} = document.createElement({});\n", string(&element.tag));
         for (name, value) in &element.attrs {
-            self.js += &format!("{id}.setAttribute({}, {});\n", string(name), string(value));
+            let to_page = element.tag == "a" && name == "href" && self.pages.contains(value);
+            if !to_page {
+                self.js += &format!("{id}.setAttribute({}, {});\n", string(name), string(value));
+                continue;
+            }
+            // The link to the page being shown is marked, so it can be styled.
+            self.js += &format!(
+                "{id}.setAttribute(\"href\", {});\nwatch({}, [{}], () => {{ if (s_{ROUTE} === {}) {id}.setAttribute(\"aria-current\", \"page\"); else {id}.removeAttribute(\"aria-current\"); }});\n",
+                string(&format!("#{value}")),
+                place.owner,
+                string(ROUTE),
+                string(value)
+            );
         }
 
         let mut wait_ms = 0u32;

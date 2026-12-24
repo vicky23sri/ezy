@@ -56,6 +56,26 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - Loading needs a server, so it does not work when `dist/index.html` is opened as a file.
 - Another website's address works only if that site allows it (CORS).
 
+### Pages
+
+    view {
+      <nav> <a href="/">Home</a> <a href="/about">About</a> </nav>
+      <pages />
+    }
+    page "/" { <h1>Home</h1> }
+    page "/about" { <h1>About</h1> }
+
+- `<pages />` says where the current page goes. Without a `view`, the pages are the whole app.
+- One page needs the address `/`. An unknown address shows it.
+- Links between pages switch without reloading, and Back works. The address bar shows `#/about`,
+  so it also works as plain files.
+- The link to the current page gets `aria-current="page"`; style it with `a[aria-current]`.
+- A link to a page that does not exist is an error.
+- State at the top is kept when you switch. State inside a component on a page starts again.
+- Pages have fixed addresses: there is no `/users/5` yet.
+
+See `examples/pages.ezy`.
+
 ### Totals
 
     <p>Total: {sum(expenses.price)}</p>

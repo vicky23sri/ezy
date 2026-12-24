@@ -102,9 +102,38 @@ pub fn check(app: &App) -> Result<Kinds, Error> {
         }
     }
     check_animations(&app.view, &animations, false)?;
+    check_links(&app.view, &app.pages)?;
     let mut states: HashSet<String> = names.types.keys().cloned().collect();
     check_nodes(&app.view, &mut names, &mut states, &mut kinds)?;
     Ok(kinds)
+}
+
+/// A link such as `href="/about"` must lead to a page or a file.
+fn check_links(nodes: &[Node], pages: &[String]) -> Result<(), Error> {
+    for node in nodes {
+        match node {
+            Node::Element(element) => {
+                if element.tag == "pages" {
+                    return Err(Error::new(element.pos, "`<pages />` needs at least one `page`, and goes in `view`"));
+                }
+                for (name, value) in &element.attrs {
+                    let internal = element.tag == "a" && name == "href" && value.starts_with('/') && !value.starts_with("//");
+                    let file = value.rsplit('/').next().is_some_and(|last| last.contains('.'));
+                    if internal && !pages.is_empty() && !file && !pages.contains(value) {
+                        return Err(Error::new(element.pos, format!("there is no `page \"{value}\"`")));
+                    }
+                }
+                check_links(&element.children, pages)?;
+            }
+            Node::If(_, shown, hidden) => {
+                check_links(shown, pages)?;
+                check_links(hidden, pages)?;
+            }
+            Node::Each { body, .. } | Node::Component(_, body) => check_links(body, pages)?,
+            Node::Text(_) | Node::Value(_) => {}
+        }
+    }
+    Ok(())
 }
 
 /// `removable` is true inside `#if` and `#each`, the only places things leave from.

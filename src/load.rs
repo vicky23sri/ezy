@@ -75,7 +75,7 @@ impl Loader {
             }
             if let Some(used) = self.load(target)? {
                 if used.has_view || !used.states.is_empty() {
-                    return Err(self.describe(&Error::new(pos, format!("`{name}` is used as a part, so it cannot have `state` or `view` of its own"))));
+                    return Err(self.describe(&Error::new(pos, format!("`{name}` is used as a part, so it cannot have `state`, `view` or `page` of its own"))));
                 }
                 all.append(used);
             }
