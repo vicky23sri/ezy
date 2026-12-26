@@ -59,6 +59,16 @@ impl Loader {
 
         let tokens = crate::lexer::lex_file(&source, index).map_err(|e| self.describe(&e))?;
         let mut app = crate::parser::parse(tokens).map_err(|e| self.describe(&e))?;
+        // Your JavaScript sits in `public/` beside the main file, and saving it reloads too.
+        let public = self.files[0].parent().unwrap_or(Path::new("")).join("public");
+        for (name, pos) in &app.scripts {
+            let target = public.join(name);
+            target.hash(&mut self.hasher);
+            let Ok(code) = std::fs::read(&target) else {
+                return Err(self.describe(&Error::new(*pos, format!("there is no file {}", target.display()))));
+            };
+            code.hash(&mut self.hasher);
+        }
         let mut all = App::default();
         for (name, pos) in std::mem::take(&mut app.uses) {
             let fail = |message: String| self.describe(&Error::new(pos, message));

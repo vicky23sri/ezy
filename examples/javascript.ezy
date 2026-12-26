@@ -1,0 +1,22 @@
+// Your own JavaScript and libraries such as GSAP: see public/effects.js
+js "effects.js"
+
+state total = 100
+state floating = 1
+
+style {
+  body { font: 1.1rem system-ui; display: grid; justify-items: center; gap: 1.5rem; padding: 3rem; }
+  .box { width: 7rem; height: 7rem; border-radius: 1rem; background: linear-gradient(135deg, #ff9f7a, #7a3f9c); }
+  .number { font-size: 4rem; }
+  button { font: inherit; padding: 0.6rem 1.2rem; }
+}
+
+view {
+  <h1>GSAP inside Ezy</h1>
+  <div class="number" use:countTo={total}></div>
+  <button on:click={total += 250}>Add 250</button>
+  {#if floating}
+    <div class="box" use:float></div>
+  {/if}
+  <button on:click={floating = 1 - floating}>Show or hide the box</button>
+}

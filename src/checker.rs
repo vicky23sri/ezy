@@ -206,6 +206,9 @@ fn check_nodes(nodes: &[Node], names: &mut Names, states: &mut HashSet<String>, 
                         check_action(action, names, states)?;
                     }
                 }
+                for value in element.actions.iter().filter_map(|(_, value, _)| value.as_ref()) {
+                    type_of(value, names)?;
+                }
                 for (_, value) in &element.classes {
                     type_of(value, names)?;
                 }

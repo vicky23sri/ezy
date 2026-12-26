@@ -80,6 +80,30 @@ function tilt(el, degrees) {
 const blank = (value) => typeof value === "string" && value.trim() === "";
 // What `#if` counts as true.
 const truthy = (value) => value !== 0 && !blank(value) && !(Array.isArray(value) && value.length === 0);
+// Hands an element to your own function, once it is on the page. The function
+// may return a clean-up function, or `{ update(value), destroy() }`.
+function use(owner, el, name, run, names, value) {
+  let handle;
+  let gone = false;
+  const safely = (step) => {
+    try {
+      step();
+    } catch (error) {
+      console.error(`use:${name} failed:`, error);
+    }
+  };
+  owner.push(() => {
+    gone = true;
+    safely(() => (typeof handle === "function" ? handle() : handle?.destroy?.()));
+  });
+  pending.push(() => {
+    if (gone) return;
+    if (typeof run !== "function") return console.error(`use:${name}: no \`js\` file exports a function called ${name}`);
+    safely(() => (handle = run(el, value?.())));
+    let first = true;
+    if (names.length) watch(owner, names, () => (first ? (first = false) : safely(() => handle?.update?.(value()))));
+  });
+}
 // Animations start once their elements are on the page.
 function flush() {
   for (const start of pending.splice(0)) start();
@@ -221,6 +245,9 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
         next_id: 0,
     };
     out.js += RUNTIME;
+    if let Some(title) = &app.title {
+        out.js += &format!("document.title = {};\n", string(title));
+    }
     for state in &app.states {
         let (name, start) = (&state.name, expr(&state.value));
         if name == ROUTE {
@@ -246,6 +273,11 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
             string(&app.styles)
         );
     }
+    // Several files make one set of functions; a later line wins.
+    let files: Vec<String> = (0..app.scripts.len()).map(|i| format!("...js${i}")).collect();
+    if !files.is_empty() {
+        out.js += &format!("const scripts = {{ {} }};\n", files.join(", "));
+    }
     out.js += "const root = [];\nconst page = document.createDocumentFragment();\n";
     let place = Place { parent: "page".into(), owner: "root".into(), wait_ms: 0, wait_js: None, stagger_ms: 0 };
     for node in &app.view {
@@ -270,7 +302,13 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
         }
     }
     out.js += "})();\n";
-    out.js
+    let imports: String = app
+        .scripts
+        .iter()
+        .enumerate()
+        .map(|(i, (path, _))| format!("import * as js${i} from {};\n", string(&format!("./{path}"))))
+        .collect();
+    imports + &out.js
 }
 
 impl Output {
@@ -416,6 +454,10 @@ impl Output {
             let to_page = element.tag == "a" && name == "href" && self.pages.contains(value);
             if !to_page {
                 self.js += &format!("{id}.setAttribute({}, {});\n", string(name), string(value));
+                // On an element made by script the attribute alone does not mute, and only muted video may start by itself.
+                if name == "muted" {
+                    self.js += &format!("{id}.muted = true;\n");
+                }
                 continue;
             }
             // The link to the page being shown is marked, so it can be styled.
@@ -496,6 +538,13 @@ impl Output {
         }
         if let Some(degrees) = element.tilt {
             self.js += &format!("tilt({id}, {degrees});\n");
+        }
+        for (name, value, _) in &element.actions {
+            let (reads, value) = match value {
+                Some(value) => (self.reads(value), format!(", () => {}", expr(value))),
+                None => ("[]".to_string(), String::new()),
+            };
+            self.js += &format!("use({}, {id}, {}, scripts[{}], {reads}{value});\n", place.owner, string(name), string(name));
         }
         if let Some(step) = &element.glide {
             self.js += &format!(

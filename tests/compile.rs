@@ -379,3 +379,24 @@ fn flip_and_tilt() {
     assert!(error("view { <div animate:tilt animate:tilt></div> }").contains("already has"));
     assert!(error("animation flip { from \"opacity: 0\" to \"opacity: 1\" } view { }").contains("already used"));
 }
+
+#[test]
+fn titles() {
+    assert!(compile("title \"My app\" view { }").unwrap().contains("document.title = \"My app\";"));
+    assert!(error("title \"a\" title \"b\" view { }").contains("only one `title`"));
+    assert!(error("title 5 view { }").contains("write it as"));
+}
+
+#[test]
+fn your_own_javascript() {
+    let js = compile("js \"effects.js\" state n = 1 view { <p use:glow use:count={n + 1}>x</p> }").unwrap();
+    assert!(js.starts_with("import * as js$0 from \"./effects.js\";\n"), "{js}");
+    assert!(js.contains("\"glow\", scripts[\"glow\"], []);"), "{js}");
+    assert!(js.contains("scripts[\"count\"], [\"n\"], () => "), "{js}");
+    assert!(ezy::index_html(&js).contains("type=\"module\""));
+    assert!(ezy::index_html(&compile("view { <p>x</p> }").unwrap()).contains("defer"));
+    assert!(error("view { <p use:glow>x</p> }").contains("js \"effects.js\""));
+    for bad in ["../x.js", "/x.js", "app.js", "x.ts", "a//b.js"] {
+        assert!(error(&format!("js \"{bad}\" view {{ <p>x</p> }}")).contains("public"), "{bad}");
+    }
+}

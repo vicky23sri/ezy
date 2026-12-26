@@ -59,6 +59,10 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - Loading needs a server, so it does not work when `dist/index.html` is opened as a file.
 - Another website's address works only if that site allows it (CORS).
 
+### Tab title
+
+    title "My app"
+
 ### Pages
 
     view {
@@ -207,6 +211,28 @@ See `examples/pages.ezy`.
   Between and after steps the element shows its normal style, so end a step where the next begins.
 - Stagger: `<ul animate:stagger={0.1s}>` starts each child tag's `load` or `scroll` animation
   0.1s after the one before.
+
+### Your own JavaScript
+
+```
+js "effects.js"
+
+view {
+  <h1 use:glow>Hello</h1>
+  <p use:countTo={total}></p>
+}
+```
+
+The file goes in the `public` folder beside your app. It is a normal JavaScript module, so it can `import` libraries such as GSAP or Three.js. Ezy calls the exported function of the same name with the element once it is on the page:
+
+```js
+export function glow(element, value) {
+  // start something
+  return () => { /* stop it: the element is being removed */ };
+}
+```
+
+For a `use:name={value}` that should follow changes, return `{ update(value) {}, destroy() {} }` instead. Ezy does not check your JavaScript: a mistake in the file, or a library that cannot be downloaded, stops the page from starting. See `examples/javascript.ezy`.
 
 ## Not supported yet
 

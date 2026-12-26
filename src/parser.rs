@@ -57,6 +57,8 @@ impl Parser {
         let mut styles = String::new();
         let mut components = Vec::new();
         let mut uses = Vec::new();
+        let mut title = None;
+        let mut scripts: Vec<(String, Pos)> = Vec::new();
         let mut pages: Vec<(String, Pos, Vec<Node>)> = Vec::new();
         while *self.peek() != Token::Eof {
             let pos = self.pos();
@@ -71,6 +73,20 @@ impl Parser {
                         return Err(Error::new(pos, "write it as `use \"file.ezy\"`"));
                     };
                     uses.push((path, pos));
+                }
+                "js" => {
+                    let at = self.pos();
+                    let Token::Str(path) = self.next() else {
+                        return Err(Error::new(at, "write it as `js \"effects.js\"`"));
+                    };
+                    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./".contains(c);
+                    let inside = !path.starts_with('/') && !path.split('/').any(|part| part.is_empty() || part.starts_with('.'));
+                    if !path.ends_with(".js") || path == "app.js" || !inside || !path.chars().all(plain) {
+                        return Err(Error::new(at, "`js` takes the name of a `.js` file in the `public` folder, other than `app.js`"));
+                    }
+                    if !scripts.iter().any(|(other, _)| *other == path) {
+                        scripts.push((path, at));
+                    }
                 }
                 "view" => {
                     if view.is_some() {
@@ -97,6 +113,15 @@ impl Parser {
                     self.expect(Token::RBrace, "`}` to close `page`")?;
                     pages.push((path, pos, nodes));
                 }
+                "title" => {
+                    let at = self.pos();
+                    let Token::Str(text) = self.next() else {
+                        return Err(Error::new(at, "write it as `title \"My app\"`"));
+                    };
+                    if title.replace(text).is_some() {
+                        return Err(Error::new(pos, "there can be only one `title`"));
+                    }
+                }
                 "animation" => keyframes.push(self.keyframes()?),
                 "style" => {
                     let pos = self.pos();
@@ -106,14 +131,14 @@ impl Parser {
                     styles += &css;
                 }
                 other => {
-                    return Err(Error::new(pos, format!("expected `use`, `load`, `state`, `saved`, `style`, `animation`, `component`, `page` or `view`, found `{other}`")));
+                    return Err(Error::new(pos, format!("expected `use`, `load`, `state`, `saved`, `style`, `animation`, `component`, `page`, `js` or `view`, found `{other}`")));
                 }
             }
         }
         let has_view = view.is_some() || !pages.is_empty();
         let paths = add_pages(&mut view, pages, &mut states)?;
         let view = view.unwrap_or_default();
-        Ok(App { pages: paths, uses, has_view, components, styles, keyframes, states, view })
+        Ok(App { scripts, title, pages: paths, uses, has_view, components, styles, keyframes, states, view })
     }
 
     /// What follows the word `state`.
@@ -334,6 +359,7 @@ impl Parser {
             tag,
             attrs: Vec::new(),
             events: Vec::new(),
+            actions: Vec::new(),
             bind: None,
             classes: Vec::new(),
             args: Vec::new(),
@@ -410,6 +436,19 @@ impl Parser {
                             }
                             element.animations.push(animation);
                         }
+                        "use" => {
+                            if !what.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                                return Err(Error::new(pos, format!("`{what}` cannot name a JavaScript function")));
+                            }
+                            let mut value = None;
+                            if *self.peek() == Token::Assign {
+                                self.next();
+                                self.expect(Token::LBrace, "`{` after `=`")?;
+                                value = Some(self.expr()?);
+                                self.expect(Token::RBrace, "`}` after the value")?;
+                            }
+                            element.actions.push((what, value, pos));
+                        }
                         "class" => {
                             self.expect(Token::Assign, "`={value}` after the class name")?;
                             self.expect(Token::LBrace, "`{` after `=`")?;
@@ -463,13 +502,14 @@ impl Parser {
         if is_component(&element.tag)
             && (element.bind.is_some()
                 || !element.classes.is_empty()
+                || !element.actions.is_empty()
                 || element.glide.is_some()
                 || element.tilt.is_some()
                 || element.leave.is_some()
                 || element.stagger_ms > 0
                 || !element.animations.is_empty())
         {
-            return Err(Error::new(start, "put `bind`, `class:` and animations on the tags inside the component"));
+            return Err(Error::new(start, "put `bind`, `class:`, `use:` and animations on the tags inside the component"));
         }
         if VOID_TAGS.contains(&element.tag.as_str()) {
             self.depth -= 1;

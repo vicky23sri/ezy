@@ -2,8 +2,12 @@ use crate::error::Pos;
 
 #[derive(Debug, Default)]
 pub struct App {
+    /// `title "..."`: the name on the browser tab.
+    pub title: Option<String>,
     /// The addresses of the `page`s. Their content is already part of `view`.
     pub pages: Vec<String>,
+    /// `js "file.js"` lines: your own JavaScript, kept in `public/`.
+    pub scripts: Vec<(String, Pos)>,
     /// `use "path"` lines.
     pub uses: Vec<(String, Pos)>,
     pub has_view: bool,
@@ -111,6 +115,8 @@ pub struct Element {
     pub bind: Option<(String, Pos)>,
     /// `class:name={value}`: the class is on while the value counts as true.
     pub classes: Vec<(String, Expr)>,
+    /// `use:name={value}`: your JavaScript function that is given this element.
+    pub actions: Vec<(String, Option<Expr>, Pos)>,
     /// At most one per trigger.
     pub animations: Vec<Animation>,
     /// Played backwards before the element is removed.
@@ -184,6 +190,24 @@ pub struct Component {
 }
 
 impl App {
+    /// The first `use:` when there is no `js` line for it to call into.
+    pub fn actions_without_js(&self) -> Option<(&str, Pos)> {
+        fn find(nodes: &[Node]) -> Option<(&str, Pos)> {
+            nodes.iter().find_map(|node| match node {
+                Node::Element(element) => {
+                    element.actions.first().map(|(name, _, pos)| (name.as_str(), *pos)).or_else(|| find(&element.children))
+                }
+                Node::If(_, shown, hidden) => find(shown).or_else(|| find(hidden)),
+                Node::Each { body, .. } | Node::Component(_, body) => find(body),
+                Node::Text(_) | Node::Value(_) => None,
+            })
+        }
+        match self.scripts.is_empty() {
+            true => find(&self.view).or_else(|| self.components.iter().find_map(|c| find(&c.view))),
+            false => None,
+        }
+    }
+
     /// Adds what another file declares. Later styles win, as in CSS.
     pub fn append(&mut self, other: App) {
         self.has_view |= other.has_view;
@@ -192,7 +216,9 @@ impl App {
         self.keyframes.extend(other.keyframes);
         self.states.extend(other.states);
         self.view.extend(other.view);
+        self.title = other.title.or(self.title.take());
         self.pages.extend(other.pages);
+        self.scripts.extend(other.scripts);
     }
 }
 

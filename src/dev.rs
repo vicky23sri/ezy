@@ -53,7 +53,10 @@ pub fn respond(path: &str, file: &Path) -> Response {
 
     let ok = |kind, body: String| Response { status: "200 OK", kind, body: body.into_bytes() };
     match path.split('?').next().unwrap_or("/") {
-        "/" | "/index.html" => ok("text/html; charset=utf-8", page(compiled.err().as_deref(), &version)),
+        "/" | "/index.html" => {
+            let html = crate::index_html(compiled.as_deref().unwrap_or_default());
+            ok("text/html; charset=utf-8", page(html, compiled.err().as_deref(), &version))
+        },
         "/app.js" => ok("text/javascript; charset=utf-8", compiled.unwrap_or_default()),
         "/version" => ok("text/plain; charset=utf-8", version),
         other => public_file(other, file).unwrap_or_else(|| Response {
@@ -82,6 +85,8 @@ fn public_file(path: &str, file: &Path) -> Option<Response> {
         Some("css") => "text/css; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
         Some("svg") => "image/svg+xml",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         _ => "application/octet-stream",
@@ -89,11 +94,11 @@ fn public_file(path: &str, file: &Path) -> Option<Response> {
     Some(Response { status: "200 OK", kind, body: std::fs::read(target).ok()? })
 }
 
-fn page(error: Option<&str>, version: &str) -> String {
+fn page(html: String, error: Option<&str>, version: &str) -> String {
     let reload = format!(
         "<script>setInterval(async () => {{ try {{ if (await (await fetch(\"/version\")).text() !== \"{version}\") location.reload(); }} catch {{}} }}, 500);</script>\n</head>"
     );
-    let html = crate::INDEX_HTML.replace("</head>", &reload);
+    let html = html.replace("</head>", &reload);
     match error {
         None => html,
         Some(message) => {

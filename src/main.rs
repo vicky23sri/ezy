@@ -45,7 +45,7 @@ fn build(file: &str) -> Result<(), String> {
         copy(&public, dist).map_err(|e| format!("cannot copy {}: {e}", public.display()))?;
     }
     write("app.js", &js)?;
-    write("index.html", ezy::INDEX_HTML)
+    write("index.html", &ezy::index_html(&js))
 }
 
 /// Copies a folder's files. Links are skipped, so nothing outside is picked up.

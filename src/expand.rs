@@ -47,7 +47,7 @@ pub fn expand(app: App) -> Result<App, Error> {
     }
     let mut expander = Expander { components, copies: 0, inside: Vec::new() };
     let view = expander.nodes(&app.view, None)?;
-    Ok(App { view, pages: app.pages, styles: app.styles, keyframes: app.keyframes, states: app.states, has_view: true, ..App::default() })
+    Ok(App { view, scripts: app.scripts, title: app.title, pages: app.pages, styles: app.styles, keyframes: app.keyframes, states: app.states, has_view: true, ..App::default() })
 }
 
 impl<'a> Expander<'a> {
@@ -72,6 +72,7 @@ impl<'a> Expander<'a> {
             && element.events.is_empty()
             && element.bind.is_none()
             && element.classes.is_empty()
+            && element.actions.is_empty()
             && element.children.is_empty()
             && element.animations.is_empty()
             && element.leave.is_none()
@@ -125,7 +126,16 @@ impl<'a> Expander<'a> {
                 for (name, value) in &element.classes {
                     classes.push((name.clone(), expr(value, scope)?));
                 }
+                let mut uses = Vec::new();
+                for (name, value, pos) in &element.actions {
+                    let value = match value {
+                        Some(value) => Some(expr(value, scope)?),
+                        None => None,
+                    };
+                    uses.push((name.clone(), value, *pos));
+                }
                 Node::Element(Element {
+                    actions: uses,
                     classes,
                     tag: element.tag.clone(),
                     attrs: element.attrs.clone(),
