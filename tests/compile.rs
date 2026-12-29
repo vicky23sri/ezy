@@ -511,7 +511,7 @@ fn counting_and_choosing() {
 fn loading_and_failure() {
     let js = compile("load users = \"u.json\" view { {#if loading(users)} <p>Wait</p> {/if} {#if failed(users)} <p>No</p> {/if} }").unwrap();
     assert!(js.contains("s_users$failed = Number(!items)") && js.contains("reflow(() => set(null))"), "{js}");
-    assert!(error("state a = [] view { {#if failed(a)} x {/if} }").contains("`failed(a)` needs a line like `load a"));
+    assert!(error("state a = [] view { {#if failed(a)} x {/if} }").contains("`failed(a)` needs a `load` or `post` line"));
 }
 
 #[test]
@@ -523,4 +523,36 @@ fn arithmetic_and_computed_values() {
     assert!(error("state a = 1 computed b = a view { <input bind={b}> }").contains("is computed"));
     assert!(error("computed l = [1] view { }").contains("number or text"));
     assert!(error("state a = \"x\" view { {a * 2} }").contains("cannot be combined"));
+}
+
+#[test]
+fn sending_and_timers() {
+    let js = compile("state draft = \"\" state n = 0 post save = \"api/t\" then draft = \"\" every 1s: n += 1 after 500ms: if n: n = 0 view { <form on:submit={send save {title: draft}}><button disabled={loading(save)}>Add</button></form> {#if failed(save)} x {/if} }").unwrap();
+    assert!(js.contains("send$save({ [\"title\"]: s_draft })"), "{js}");
+    assert!(js.contains("post(\"api/t\", body,") && js.contains("s_draft = \"\";"), "{js}");
+    assert!(js.contains("setInterval(") && js.contains("}, 1000);") && js.contains("}, 500);"), "{js}");
+    // `send` stays usable as a state.
+    compile("state send = 0 view { <button on:click={send += 1}>{send}</button> }").unwrap();
+    assert!(error("view { <button on:click={send save 1}>x</button> }").contains("needs a line like `post save"));
+    assert!(error("state n = 0 every 1ms: n += 1 view { }").contains("from 10ms to 600s"));
+    assert!(error("every 1s: nope += 1 view { }").contains("unknown name `nope`"));
+}
+
+#[test]
+fn a_reply_leaves_newer_typing_alone() {
+    let js = compile("state draft = \"\" state last = \"\" post save = \"a\" then last = draft, draft = \"\" view { <input bind={draft} on:enter={send save draft}> <p>{last}</p> }").unwrap();
+    assert!(js.contains("const s_draft$was = s_draft;") && js.contains("s_last = s_draft$was;"), "{js}");
+    assert!(js.contains("if (truthy(Number(s_draft === s_draft$was)))"), "{js}");
+    // A `send` while the page is first drawn needs these already declared.
+    assert!(js.find("function send$save").unwrap() < js.find("const root = []").unwrap(), "{js}");
+}
+
+#[test]
+fn sending_mistakes_are_named_plainly() {
+    for source in ["load t = \"t\" post t = \"t\" view { }", "post t = \"a\" post t = \"b\" view { }"] {
+        assert!(error(source).contains("`t` is already the name"), "{}", error(source));
+    }
+    // A timer whose condition is false redraws nothing.
+    let js = compile("state on = 0 state n = 0 every 1s: if on: n += 1 view { <p>{n}</p> }").unwrap();
+    assert!(js.contains("reflow(() => { if (truthy(s_on)) { s_n += 1; changed(\"n\"); } })"), "{js}");
 }

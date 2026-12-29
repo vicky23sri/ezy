@@ -23,7 +23,9 @@ component Timeline {
         <li>An MIT license, so anyone can use the code</li>
         <li>Loading and failure messages, counting a list, and choosing a value with if / else</li>
         <li>Multiply, divide, remainder and computed values</li>
+        <li>Sending data to a server, and timers</li>
         <li>A comparison with React and Next.js, including where they are ahead</li>
+        <li>This site published as an early preview</li>
       </Day>
       <Day number="3" date="26 December 2026" headline="The things real apps need">
         <li>Change one field of a record, and attributes that follow a value</li>

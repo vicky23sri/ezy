@@ -90,8 +90,8 @@ impl Loader {
                 return Err(message);
             }
             if let Some(used) = self.load(target)? {
-                if used.has_view || !used.states.is_empty() {
-                    return Err(self.describe(&Error::new(pos, format!("`{name}` is used as a part, so it cannot have `state`, `view` or `page` of its own"))));
+                if used.has_view || !used.states.is_empty() || !used.timers.is_empty() {
+                    return Err(self.describe(&Error::new(pos, format!("`{name}` is used as a part, so it cannot have `state`, `view`, `page`, `load`, `post`, `every` or `after` of its own"))));
                 }
                 all.append(used);
             }

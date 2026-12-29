@@ -17,6 +17,27 @@ pub struct App {
     pub keyframes: Vec<Keyframes>,
     pub states: Vec<State>,
     pub view: Vec<Node>,
+    /// `post name = "url"` lines: where `send` sends to.
+    pub posts: Vec<Post>,
+    /// `every 1s: ...` and `after 3s: ...`.
+    pub timers: Vec<Timer>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Post {
+    pub name: String,
+    pub url: String,
+    /// Changes made once the server has accepted it.
+    pub then: Vec<Action>,
+    pub pos: Pos,
+}
+
+#[derive(Debug, Clone)]
+pub struct Timer {
+    /// `every`, rather than once `after`.
+    pub repeats: bool,
+    pub ms: u32,
+    pub actions: Vec<Action>,
 }
 
 /// The names in an address such as `/users/:id`.
@@ -104,6 +125,8 @@ pub enum Assign {
     Sub,
     /// `emit name`: ask the parent; `target` holds the name.
     Emit,
+    /// `send name value`; `target` holds the name of the `post`.
+    Send,
     /// `if condition:` in an event; `value` is the condition and `body` what it guards.
     If,
 }
@@ -253,6 +276,8 @@ impl App {
         self.title = other.title.or(self.title.take());
         self.pages.extend(other.pages);
         self.scripts.extend(other.scripts);
+        self.posts.extend(other.posts);
+        self.timers.extend(other.timers);
     }
 }
 

@@ -47,7 +47,7 @@ pub fn expand(app: App) -> Result<App, Error> {
     }
     let mut expander = Expander { components, copies: 0, inside: Vec::new() };
     let view = expander.nodes(&app.view, None)?;
-    Ok(App { view, scripts: app.scripts, title: app.title, pages: app.pages, styles: app.styles, keyframes: app.keyframes, states: app.states, has_view: true, ..App::default() })
+    Ok(App { view, scripts: app.scripts, title: app.title, pages: app.pages, styles: app.styles, keyframes: app.keyframes, states: app.states, posts: app.posts, timers: app.timers, has_view: true, ..App::default() })
 }
 
 impl<'a> Expander<'a> {
@@ -293,6 +293,8 @@ fn actions(list: &[Action], scope: Option<&Scope>) -> Result<Vec<Action>, Error>
         } else {
             let target = match action.op {
                 Assign::If => String::new(),
+                // The name of a `post`, which every component can use.
+                Assign::Send => action.target.clone(),
                 _ => writable(&action.target, action.pos, scope)?,
             };
             out.push(Action {

@@ -345,7 +345,7 @@ view {
       <div class="centre rise">
         <p class="kicker">Daily timeline</p>
         <h2>Built in the open, day by day</h2>
-        <p>We are at stage 3 of 5: animation. Other libraries come next.</p>
+        <p>An early preview: animation, data and forms work today. Functions, real page addresses and editor tools come next.</p>
       </div>
       <Timeline />
     </div>

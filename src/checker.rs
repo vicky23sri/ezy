@@ -29,6 +29,7 @@ const TEXT: Type = Type::One(Scalar::Text);
 struct Names {
     types: HashMap<String, Type>,
     computed: HashSet<String>,
+    posts: HashSet<String>,
     /// Each different set of record fields, sorted by name.
     shapes: RefCell<Vec<Vec<Field>>>,
 }
@@ -102,6 +103,9 @@ pub fn check(app: &App) -> Result<Kinds, Error> {
     for state in &app.states {
         declare(state, &mut names, &mut kinds)?;
     }
+    for post in &app.posts {
+        names.posts.insert(post.name.clone());
+    }
     let mut animations = HashSet::new();
     for keyframes in &app.keyframes {
         if !animations.insert(keyframes.name.as_str()) {
@@ -111,6 +115,11 @@ pub fn check(app: &App) -> Result<Kinds, Error> {
     check_animations(&app.view, &animations, false)?;
     check_links(&app.view, &app.pages)?;
     let mut states: HashSet<String> = names.types.keys().cloned().collect();
+    // Before the page, where a component's own names are not yet declared.
+    let later = app.posts.iter().flat_map(|post| &post.then).chain(app.timers.iter().flat_map(|timer| &timer.actions));
+    for action in later {
+        check_action(action, &names, &states)?;
+    }
     check_nodes(&app.view, &mut names, &mut states, &mut kinds)?;
     Ok(kinds)
 }
@@ -309,6 +318,16 @@ fn check_action(action: &Action, names: &Names, states: &HashSet<String>) -> Res
         type_of(&action.value, names)?;
         return action.body.iter().try_for_each(|inner| check_action(inner, names, states));
     }
+    if action.op == Assign::Send {
+        if !names.posts.contains(&action.target) {
+            let name = &action.target;
+            return Err(Error::new(action.pos, format!("`send {name}` needs a line like `post {name} = \"api/{name}\"`")));
+        }
+        return match type_of(&action.value, names)? {
+            Type::Empty => Err(Error::new(action.pos, "there is nothing to send")),
+            _ => Ok(()),
+        };
+    }
     if let Some((name, field)) = action.target.split_once('.') {
         let field_type = field_type(name, field, action.pos, names)?;
         let value = type_of(&action.value, names)?;
@@ -343,7 +362,7 @@ fn check_action(action: &Action, names: &Names, states: &HashSet<String>) -> Res
         (Assign::Add, Type::One(Scalar::Text), Type::One(Scalar::Text | Scalar::Number)) => return Ok(()),
         (Assign::Add, _, _) => "these cannot be added",
         (Assign::Emit, _, _) => "`emit` works only inside a component",
-        (Assign::If, _, _) => unreachable!("handled above"),
+        (Assign::If | Assign::Send, _, _) => unreachable!("handled above"),
         (Assign::Sub, a, b) if a == NUMBER && b == NUMBER => return Ok(()),
         (Assign::Sub, _, _) => "`-=` works only on numbers and lists",
     };
@@ -363,7 +382,7 @@ fn lookup(name: &str, pos: Pos, names: &Names) -> Result<Type, Error> {
         .copied()
         .ok_or_else(|| match name.split_once('$') {
             Some((list, status @ ("loading" | "failed"))) => {
-                Error::new(pos, format!("`{status}({list})` needs a line like `load {list} = \"{list}.json\"`"))
+                Error::new(pos, format!("`{status}({list})` needs a `load` or `post` line, such as `load {list} = \"{list}.json\"`"))
             }
             _ => Error::new(pos, format!("unknown name `{name}` (declare it with `state {name} = ...`)")),
         })

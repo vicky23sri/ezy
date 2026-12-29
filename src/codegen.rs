@@ -40,6 +40,19 @@ async function fill(url, fits, set) {
   }
   flush();
 }
+// Sends a value as JSON, and says whether the server accepted it.
+async function post(url, value, done) {
+  let ok = false;
+  try {
+    const body = JSON.stringify(value);
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
+    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    ok = true;
+  } catch (error) {
+    console.error(`could not send to ${url}:`, error);
+  }
+  done(ok);
+}
 // `saved` values live in this browser's storage. Storage can be blocked or
 // full, and what is in it can be from an older version of the app.
 const storageKey = (name) => `ezy:${location.pathname}:${name}`;
@@ -417,6 +430,23 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
         let key = string(name);
         out.js += &format!("let s_{name} = restore({key}, (x) => {test}, {start});\nkeep({key}, () => s_{name});\n");
     }
+    // Before the page, which may `send` while it is first drawn.
+    let mut bound = Vec::new();
+    bound_names(&app.view, &mut bound);
+    for post in &app.posts {
+        let name = &post.name;
+        // What an input shows can be retyped while the reply is on its way.
+        let mut kept = Vec::new();
+        let then = out.apply(&freeze(&post.then, &bound, &mut kept));
+        let keep: String = kept.iter().map(|n| format!("const s_{n}$was = s_{n};\n  ")).collect();
+        let (loading, failed) = (format!("{name}$loading"), format!("{name}$failed"));
+        let status = redraw(&[loading.clone(), failed.clone()]);
+        // How many are still on their way, so `loading` stays on until the last answers.
+        out.js += &format!(
+            "let waiting${name} = 0;\nfunction send${name}(body) {{\n  {keep}waiting${name} += 1; s_{loading} = 1; s_{failed} = 0; {status}\n  post({}, body, (ok) => {{\n    waiting${name} -= 1; s_{loading} = Number(waiting${name} > 0); if (!ok) s_{failed} = 1;\n    reflow(() => {{ if (ok) {{ {then}}} {status}}});\n    flush();\n  }});\n}}\n",
+            string(&post.url),
+        );
+    }
     if !app.styles.trim().is_empty() {
         out.js += &format!(
             "const style = document.createElement(\"style\");\nstyle.textContent = {};\ndocument.head.append(style);\n",
@@ -459,6 +489,11 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
             "addEventListener(\"hashchange\", () => {{\n  const [page, values] = address(s_{ROUTE});\n  const redo = [];\n{update}  if (page !== s_{ROUTE}) {{ s_{ROUTE} = page; redo.unshift({}); }}\n  if (!redo.length) return;\n  reflow(() => redo.forEach(changed));\n  flush();\n  scrollTo(0, 0);\n}});\n",
             string(ROUTE)
         );
+    }
+    for timer in &app.timers {
+        let code = out.apply(&timer.actions);
+        let start = if timer.repeats { "setInterval" } else { "setTimeout" };
+        out.js += &format!("{start}(() => {{ reflow(() => {{ {code}}}); flush(); }}, {});\n", timer.ms);
     }
     for state in &app.states {
         if let Some(load) = &state.load {
@@ -618,6 +653,22 @@ impl Output {
     }
 
     /// The statements for some changes, noting which states they write to.
+    /// The changes, followed by redrawing what they changed.
+    fn apply(&self, actions: &[Action]) -> String {
+        let mut targets = Vec::new();
+        match actions {
+            // Nothing to redraw or save unless the condition holds.
+            [only] if only.op == Assign::If => {
+                let body = self.changes(&only.body, &mut targets);
+                format!("if (truthy({})) {{ {body}{}}} ", expr(&only.value), redraw(&targets))
+            }
+            _ => {
+                let body = self.changes(actions, &mut targets);
+                format!("{body}{}", redraw(&targets))
+            }
+        }
+    }
+
     fn changes(&self, actions: &[Action], targets: &mut Vec<String>) -> String {
         let mut code = String::new();
         for action in actions {
@@ -625,6 +676,10 @@ impl Output {
             if action.op == Assign::If {
                 let body = self.changes(&action.body, targets);
                 code += &format!("if (truthy({value})) {{ {body}}} ");
+                continue;
+            }
+            if action.op == Assign::Send {
+                code += &format!("send${target}({value}); ");
                 continue;
             }
             // A record is edited in place, so it stays the same one in every list.
@@ -653,7 +708,7 @@ impl Output {
                 Assign::Sub if list => format!("s_{target} = s_{target}.filter((x) => x !== {value});"),
                 Assign::Sub => format!("s_{target} -= {value};"),
                 Assign::Emit => unreachable!("replaced when components are expanded"),
-                Assign::If => unreachable!("handled above"),
+                Assign::If | Assign::Send => unreachable!("handled above"),
             };
             code.push(' ');
             if !targets.contains(target) {
@@ -758,19 +813,7 @@ impl Output {
         }
 
         for (event, actions) in &element.events {
-            let code = match actions.as_slice() {
-                // Nothing to redraw or save unless the condition holds.
-                [only] if only.op == Assign::If => {
-                    let mut targets = Vec::new();
-                    let body = self.changes(&only.body, &mut targets);
-                    format!("if (truthy({})) {{ {body}{}}} ", expr(&only.value), redraw(&targets))
-                }
-                _ => {
-                    let mut targets = Vec::new();
-                    let body = self.changes(actions, &mut targets);
-                    format!("{body}{}", redraw(&targets))
-                }
-            };
+            let code = self.apply(actions);
             // Enter that only confirms an input method's suggestion is not a press.
             let (name, args, guard) = match event.as_str() {
                 "enter" => ("keydown", "e", "if (e.key !== \"Enter\" || e.isComposing) return; "),
@@ -821,6 +864,68 @@ impl Output {
             );
         }
         self.in_svg = outer;
+    }
+}
+
+/// The states that an input box shows.
+fn bound_names(nodes: &[Node], names: &mut Vec<String>) {
+    for node in nodes {
+        match node {
+            Node::Element(element) => {
+                names.extend(element.bind.iter().map(|(name, _)| name.clone()).filter(|name| !name.contains('.')));
+                bound_names(&element.children, names);
+            }
+            Node::If(_, shown, hidden) => {
+                bound_names(shown, names);
+                bound_names(hidden, names);
+            }
+            Node::Each { body, .. } | Node::Component(_, body) => bound_names(body, names),
+            Node::Text(_) | Node::Value(_) => {}
+        }
+    }
+}
+
+/// `then` for a reply: it reads each input as it was when sent, and leaves
+/// alone one that has been typed in since. `kept` gets the names to remember.
+fn freeze(actions: &[Action], bound: &[String], kept: &mut Vec<String>) -> Vec<Action> {
+    let mut out = Vec::new();
+    for action in actions {
+        let mut next = action.clone();
+        next.value = was(&action.value, bound, kept);
+        next.body = freeze(&action.body, bound, kept);
+        if bound.contains(&action.target) {
+            let pos = action.pos;
+            let now = Expr::Name(action.target.clone(), pos);
+            let before = was(&now, bound, kept);
+            let unchanged = Expr::Binary(Box::new(now), Op::Eq, Box::new(before), pos);
+            next = Action { target: String::new(), op: Assign::If, value: unchanged, body: vec![next], pos };
+        }
+        out.push(next);
+    }
+    out
+}
+
+/// The expression with each input's state replaced by what it held when sent.
+fn was(value: &Expr, bound: &[String], kept: &mut Vec<String>) -> Expr {
+    let mut go = |part: &Expr| Box::new(was(part, bound, kept));
+    match value {
+        Expr::Number(_) | Expr::Str(_) => value.clone(),
+        Expr::Name(name, pos) if bound.contains(name) => {
+            if !kept.contains(name) {
+                kept.push(name.clone());
+            }
+            Expr::Name(format!("{name}$was"), *pos)
+        }
+        Expr::Name(..) => value.clone(),
+        Expr::Binary(left, op, right, pos) => Expr::Binary(go(left), *op, go(right), *pos),
+        Expr::Negate(inner, pos) => Expr::Negate(go(inner), *pos),
+        Expr::Not(inner) => Expr::Not(go(inner)),
+        Expr::List(items, pos) => Expr::List(items.iter().map(|i| *go(i)).collect(), *pos),
+        Expr::Record(fields, pos) => Expr::Record(fields.iter().map(|(n, v)| (n.clone(), *go(v))).collect(), *pos),
+        Expr::Field(record, name, pos) => Expr::Field(go(record), name.clone(), *pos),
+        Expr::Sum(list, field, pos) => Expr::Sum(go(list), field.clone(), *pos),
+        Expr::Count(list, pos) => Expr::Count(go(list), *pos),
+        Expr::Choose(condition, yes, no, pos) => Expr::Choose(go(condition), go(yes), go(no), *pos),
     }
 }
 

@@ -149,6 +149,27 @@ An attribute can follow a value:
 - `computed name = ...` is worked out again when what it uses changes. It gives a number or text, uses
   only names declared above it, and cannot be changed or bound. It works at the top of the app only.
 
+### Sending data and timers
+
+    post save = "api/tasks" then draft = ""
+    every 1s: seconds += 1
+    after 3s: message = ""
+
+    view {
+      <form on:submit={if draft: send save {title: draft}}>
+        <input bind={draft}>
+        <button disabled={loading(save)}>Add</button>
+      </form>
+      {#if failed(save)} <p>Could not save.</p> {/if}
+    }
+
+- `send name value` posts the value as JSON to the address of that `post`. The reply's content is not read.
+- What follows `then` runs only if the server accepted it, so a draft survives a failure. It reads
+  each bound input as it was when sent, and does not change one that was typed in since.
+- `loading(name)` is 1 while anything is on its way; `failed(name)` is 1 after a refusal, until the next `send`.
+- `every` repeats and `after` runs once. Times are `ms` or `s`, from 10ms to 600s. They start with the page.
+- `ezy dev` answers every post with an error, so sending needs your own server.
+
 ### Totals
 
     <p>Total: {sum(expenses.price)}</p>

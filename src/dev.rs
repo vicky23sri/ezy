@@ -33,11 +33,29 @@ fn handle(mut stream: TcpStream, file: &Path) -> std::io::Result<()> {
     let mut request = String::new();
     reader.read_line(&mut request)?;
     let mut line = String::new();
+    let mut length = 0;
     while reader.read_line(&mut line)? > 2 {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse::<u64>().unwrap_or(0);
+            }
+        }
         line.clear();
     }
-    let path = request.split_whitespace().nth(1).unwrap_or("/");
-    let Response { status, kind, body } = respond(path, file);
+    let mut words = request.split_whitespace();
+    let method = words.next().unwrap_or("GET");
+    let path = words.next().unwrap_or("/");
+    let Response { status, kind, body } = if matches!(method, "GET" | "HEAD") {
+        respond(path, file)
+    } else {
+        // Read what was sent, or closing early hides the answer. Nothing is stored,
+        // so a `send` must not be told that it was.
+        let length = length.min(10 * 1024 * 1024);
+        reader.get_mut().set_limit(length);
+        std::io::copy(&mut (&mut reader).take(length), &mut std::io::sink())?;
+        let body = b"ezy dev only serves files".to_vec();
+        Response { status: "405 Method Not Allowed", kind: "text/plain; charset=utf-8", body }
+    };
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",

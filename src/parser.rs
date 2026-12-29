@@ -57,6 +57,8 @@ impl Parser {
         let mut styles = String::new();
         let mut components = Vec::new();
         let mut uses = Vec::new();
+        let mut posts = Vec::new();
+        let mut timers = Vec::new();
         let mut title = None;
         let mut scripts: Vec<(String, Pos)> = Vec::new();
         let mut pages: Vec<(String, Pos, Vec<Node>)> = Vec::new();
@@ -66,8 +68,20 @@ impl Parser {
                 "state" => states.push(self.state()?),
                 "saved" => states.push(State { saved: true, ..self.state()? }),
                 "computed" => states.push(self.computed()?),
+                "post" => {
+                    let post = self.post()?;
+                    unused(&states, &post.name, post.pos)?;
+                    for status in ["loading", "failed"] {
+                        let name = status_name(&post.name, status);
+                        let value = Expr::Number("0".into());
+                        states.push(State { computed: false, saved: false, load: None, of: None, name, value, pos: post.pos });
+                    }
+                    posts.push(post);
+                }
+                word @ ("every" | "after") => timers.push(self.timer(word == "every")?),
                 "load" => {
                     let list = self.load()?;
+                    unused(&states, &list.name, list.pos)?;
                     // Whether it is still on its way, and whether it did not arrive.
                     for (status, start) in [("loading", "1"), ("failed", "0")] {
                         states.push(State {
@@ -159,14 +173,14 @@ impl Parser {
                     styles += &css;
                 }
                 other => {
-                    return Err(Error::new(pos, format!("expected `use`, `load`, `state`, `saved`, `style`, `animation`, `component`, `page`, `js` or `view`, found `{other}`")));
+                    return Err(Error::new(pos, format!("expected `use`, `load`, `post`, `every`, `after`, `computed`, `state`, `saved`, `style`, `animation`, `component`, `page`, `js` or `view`, found `{other}`")));
                 }
             }
         }
         let has_view = view.is_some() || !pages.is_empty();
         let paths = add_pages(&mut view, pages, &mut states)?;
         let view = view.unwrap_or_default();
-        Ok(App { scripts, title, pages: paths, uses, has_view, components, styles, keyframes, states, view })
+        Ok(App { scripts, title, pages: paths, uses, has_view, components, styles, keyframes, states, view, posts, timers })
     }
 
     /// What follows the word `state`.
@@ -221,6 +235,36 @@ impl Parser {
             }
             _ => Err(Error::new(pos, "write `as numbers` or `as {name, age: number}`")),
         }
+    }
+
+    /// What follows the word `post`: `save = "api/tasks" then draft = ""`.
+    fn post(&mut self) -> Result<Post, Error> {
+        let pos = self.pos();
+        let name = self.ident("a name after `post`")?;
+        self.expect(Token::Assign, "`=` and an address in quotes")?;
+        let at = self.pos();
+        let Token::Str(url) = self.next() else {
+            return Err(Error::new(at, "expected an address in quotes, like \"api/tasks\""));
+        };
+        let then = match self.peek() {
+            Token::Ident(word) if word == "then" => {
+                self.next();
+                self.actions(0)?
+            }
+            _ => Vec::new(),
+        };
+        Ok(Post { name, url, then, pos })
+    }
+
+    /// What follows `every` or `after`: `1s: seconds += 1`.
+    fn timer(&mut self, repeats: bool) -> Result<Timer, Error> {
+        let at = self.pos();
+        let wrong = || Error::new(at, "write a time such as `1s` or `500ms`, from 10ms to 600s");
+        let Token::Number(number) = self.next() else { return Err(wrong()) };
+        let unit = self.ident("`s` or `ms` after the number")?;
+        let ms = time_ms(&format!("{number}{unit}")).filter(|ms| *ms >= 10).ok_or_else(wrong)?;
+        self.expect(Token::Colon, "`:` after the time, as in `every 1s: seconds += 1`")?;
+        Ok(Timer { repeats, ms, actions: self.actions(0)? })
     }
 
     /// What follows the word `computed`: `total = price * count`.
@@ -739,6 +783,12 @@ impl Parser {
             let target = self.ident("a name after `emit`")?;
             return Ok(Action { target, op: Assign::Emit, value: Expr::Number("0".into()), body: Vec::new(), pos });
         }
+        // A state may be called `send`, and then an operator follows it.
+        if target == "send" && matches!(self.peek(), Token::Ident(_)) {
+            let target = self.ident("the name of a `post`")?;
+            let value = self.expr()?;
+            return Ok(Action { target, op: Assign::Send, value, body: Vec::new(), pos });
+        }
         let target = self.field_of(target)?;
         let op_pos = self.pos();
         let op = match self.next() {
@@ -1073,6 +1123,15 @@ fn place_pages(nodes: &mut Vec<Node>, pages: &[Node]) -> usize {
         i += 1;
     }
     found
+}
+
+/// A `load` and a `post` share `loading(name)`, so each needs its own name.
+fn unused(states: &[State], name: &str, pos: Pos) -> Result<(), Error> {
+    let hidden = status_name(name, "loading");
+    match states.iter().any(|state| state.name == hidden) {
+        true => Err(Error::new(pos, format!("`{name}` is already the name of a `load` or `post`"))),
+        false => Ok(()),
+    }
 }
 
 /// The hidden state behind `loading(users)` and `failed(users)`.
