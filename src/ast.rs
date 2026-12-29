@@ -19,11 +19,31 @@ pub struct App {
     pub view: Vec<Node>,
 }
 
+/// The names in an address such as `/users/:id`.
+pub fn params(pattern: &str) -> impl Iterator<Item = &str> {
+    pattern.split('/').filter_map(|part| part.strip_prefix(':'))
+}
+
+/// Whether the address of a link leads to the page declared as `pattern`.
+pub fn path_matches(pattern: &str, path: &str) -> bool {
+    let (mut wanted, mut given) = (pattern.split('/'), path.split('/'));
+    loop {
+        match (wanted.next(), given.next()) {
+            (None, None) => return true,
+            (Some(a), Some(b)) if a.starts_with(':') && !b.is_empty() && !b.starts_with(':') => {}
+            (Some(a), Some(b)) if a == b && !a.starts_with(':') => {}
+            _ => return false,
+        }
+    }
+}
+
 /// The state that holds the current address. Nothing you write can have a `$`.
 pub const ROUTE: &str = "route$";
 
 #[derive(Debug, Clone)]
 pub struct State {
+    /// `computed`: worked out from other values, and never changed by hand.
+    pub computed: bool,
     /// `saved` instead of `state`: the browser remembers it.
     pub saved: bool,
     /// The address, for `load name = "url"`.
@@ -42,6 +62,8 @@ pub enum Expr {
     Name(String, Pos),
     Binary(Box<Expr>, Op, Box<Expr>, Pos),
     Negate(Box<Expr>, Pos),
+    /// `not ready`: 1 if the value does not count as true.
+    Not(Box<Expr>),
     List(Vec<Expr>, Pos),
     /// `{name: "Ann", age: 30}`
     Record(Vec<(String, Expr)>, Pos),
@@ -49,12 +71,20 @@ pub enum Expr {
     Field(Box<Expr>, String, Pos),
     /// `sum(scores)`, or `sum(expenses.price)` with the field to add up.
     Sum(Box<Expr>, Option<String>, Pos),
+    /// `count(tasks)`: how many items a list has.
+    Count(Box<Expr>, Pos),
+    /// `if paid: "Paid" else "Unpaid"`: the condition, then one of two values.
+    Choose(Box<Expr>, Box<Expr>, Box<Expr>, Pos),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Op {
     Add,
     Sub,
+    Mul,
+    Div,
+    /// The remainder.
+    Rem,
     /// Comparisons give 1 for true and 0 for false.
     Eq,
     Ne,
@@ -115,12 +145,16 @@ pub struct Element {
     pub bind: Option<(String, Pos)>,
     /// `class:name={value}`: the class is on while the value counts as true.
     pub classes: Vec<(String, Expr)>,
+    /// `name={value}`: an attribute that follows the value.
+    pub live: Vec<(String, Expr)>,
     /// `use:name={value}`: your JavaScript function that is given this element.
     pub actions: Vec<(String, Option<Expr>, Pos)>,
     /// At most one per trigger.
     pub animations: Vec<Animation>,
     /// Played backwards before the element is removed.
     pub leave: Option<Step>,
+    /// `animate:drag`: the pointer can move it; `true` if it then returns.
+    pub drag: Option<bool>,
     /// `animate:tilt`: the most it leans toward the pointer, in degrees.
     pub tilt: Option<u32>,
     /// How the element glides when the page around it changes.

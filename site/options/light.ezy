@@ -1,0 +1,213 @@
+// The Ezy landing page, written in Ezy.
+// Daily updates go in parts/timeline.ezy; the roadmap is below.
+title "Ezy: a frontend language with animation built in"
+use "../parts/timeline.ezy"
+
+state task = ""
+state tasks = ["Write one file", "Run ezy dev", "Watch it move"]
+
+style {
+  @import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap");
+  /* A product page: white, hairlines, one blue. The working example is the hero. */
+  :root {
+    --bg: #ffffff; --wash: #f7f8fa; --ink: #0b0d12; --soft: #5a6070; --line: #e6e8ee; --blue: #2456e6; --code: #0e1117;
+    --body: Geist, system-ui, -apple-system, sans-serif; --mono: "Geist Mono", ui-monospace, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--ink); font: 1rem/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .wrap { width: min(70rem, 100% - 2.5rem); margin-inline: auto; }
+  h1, h2, h3 { font-weight: 600; text-wrap: balance; }
+  h1 { font-size: clamp(2.4rem, 5.4vw, 4rem); line-height: 1.08; letter-spacing: -0.035em; max-width: 18ch; }
+  h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); line-height: 1.2; letter-spacing: -0.025em; }
+  h3 { font-size: 1.05rem; }
+  .muted { color: var(--soft); }
+
+  .top { position: sticky; top: 0; z-index: 10; background: #ffffffd9; backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding-block: 0.9rem; font-size: 0.93rem; }
+  .mark { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; font-size: 1.1rem; }
+  .mark i { width: 0.6rem; height: 0.6rem; background: var(--blue); rotate: 45deg; }
+  nav div { display: flex; flex-wrap: wrap; gap: 1.5rem; color: var(--soft); }
+  nav a:hover { color: var(--ink); }
+
+  .stagebg { position: relative; isolation: isolate; }
+  .stagebg::before { content: ""; position: absolute; inset: 0; z-index: -2;
+    background: radial-gradient(38rem 26rem at 82% 8%, #2456e62b, transparent 70%), radial-gradient(30rem 22rem at 58% 30%, #7a4dff1f, transparent 70%), radial-gradient(34rem 24rem at 4% 62%, #14b8a61a, transparent 70%); }
+  .stagebg::after { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(#0b0d1221 1px, transparent 1px) 0 0 / 22px 22px;
+    mask-image: linear-gradient(black, transparent 55%); }
+  h1 em { font-style: normal; background: linear-gradient(90deg, #2456e6, #7a4dff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero { padding-block: 6rem 3.5rem; }
+  .pill { display: inline-block; font-size: 0.85rem; color: var(--soft); border: 1px solid var(--line); border-radius: 99px; padding: 0.3rem 0.85rem; margin-bottom: 1.5rem; }
+  .lead { font-size: 1.2rem; color: var(--soft); max-width: 36rem; margin-block: 1.25rem 2rem; }
+  .btn { display: inline-block; font-weight: 500; font-size: 0.95rem; border: 1px solid var(--line); border-radius: 8px; padding: 0.65rem 1.15rem; margin: 0 0.5rem 0.5rem 0; }
+  .btn:hover { background: var(--wash); }
+  .btn.go { background: var(--ink); border-color: var(--ink); color: white; }
+  .btn.go:hover { background: #262a35; }
+
+  .example { display: grid; grid-template-columns: 1.35fr 1fr; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px -30px #0b0d1240; margin-bottom: 6rem; }
+  .bar { font: 500 0.8rem var(--mono); padding: 0.75rem 1.1rem; border-bottom: 1px solid var(--line); color: var(--soft); }
+  .source { background: var(--code); color: #d6dbe6; min-width: 0; }
+  .source .bar { border-color: #ffffff14; color: #8d94a5; }
+  .k { color: #c4a7ff; } .a { color: #6fd3ff; } .s { color: #9fe0a8; } .t { color: #ff9d8a; }
+  .source pre { font: 0.82rem/1.85 var(--mono); padding: 1.1rem; overflow-x: auto; }
+  .live { display: flex; flex-direction: column; background: var(--wash); }
+  .app { padding: 1.25rem; }
+  .app input { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0.65rem 0.85rem; background: white; }
+  .app ul { list-style: none; margin-top: 0.75rem; }
+  .app li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; background: white; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.85rem; margin-top: 0.5rem; }
+  .app button { border: 0; background: none; color: var(--soft); font: inherit; cursor: pointer; }
+  .app button:hover { color: var(--ink); }
+  .hint { font-size: 0.85rem; color: var(--soft); margin-top: 0.9rem; }
+
+  section { padding-block: 5.5rem; border-top: 1px solid var(--line); }
+  .head { max-width: 34rem; margin-bottom: 3rem; }
+  .head p { color: var(--soft); margin-top: 0.75rem; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .grid div { background: white; padding: 1.75rem; }
+  .grid p { color: var(--soft); margin-top: 0.4rem; font-size: 0.95rem; }
+  .grid code { display: inline-block; font: 0.8rem var(--mono); color: var(--blue); margin-top: 1rem; }
+
+  .icon { display: grid; place-content: center; width: 2.4rem; height: 2.4rem; margin-bottom: 1rem; border-radius: 10px; font-style: normal; font-size: 1.15rem; }
+  .blue { background: #eaf0ff; color: #2456e6; } .violet { background: #f1ecff; color: #6c3ee8; } .teal { background: #e4f7f4; color: #0b7a6c; }
+  .rose { background: #ffecef; color: #c22b4e; } .amber { background: #fff3dc; color: #9a6200; } .green { background: #eaf8ee; color: #1b7a3e; }
+  .grid > div { transition: background 0.2s; }
+  .grid > div:hover { background: #fbfcff; }
+  .grid > div:hover .icon { rotate: -8deg; }
+  .icon { transition: rotate 0.2s; }
+  .state.now::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 0.45rem; vertical-align: middle; border-radius: 50%; background: var(--blue); animation: blink 1.4s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  .wash { background: var(--wash); }
+  .road { list-style: none; background: white; border: 1px solid var(--line); border-radius: 14px; }
+  .road li { display: grid; grid-template-columns: 12rem 1fr auto; align-items: center; gap: 1.5rem; padding: 1.25rem 1.75rem; border-top: 1px solid var(--line); }
+  .road li:first-child { border-top: 0; }
+  .road p { color: var(--soft); font-size: 0.95rem; }
+  .state { font-size: 0.8rem; font-weight: 500; border-radius: 99px; padding: 0.2rem 0.75rem; border: 1px solid var(--line); color: var(--soft); white-space: nowrap; }
+  .state.done { border-color: #bfe5cd; background: #eefaf2; color: #16693a; }
+  .state.now { border-color: #c4d3fb; background: #eef2ff; color: var(--blue); }
+
+  .day { display: grid; grid-template-columns: 14rem 1fr; gap: 1.5rem; padding-block: 2.5rem; border-top: 1px solid var(--line); }
+  .day header { display: flex; flex-direction: column; }
+  .key { display: none; }
+  .daynum { font-weight: 600; }
+  .date { color: var(--soft); font-size: 0.9rem; }
+  .daybody ul { list-style: none; margin-top: 0.9rem; columns: 2; column-gap: 2.5rem; }
+  .daybody li { position: relative; break-inside: avoid; padding: 0 0 0.7rem 1.1rem; color: var(--soft); font-size: 0.95rem; }
+  .daybody li::before { content: ""; position: absolute; left: 0; top: 0.65rem; width: 5px; height: 5px; border-radius: 50%; background: var(--blue); }
+
+  .start { display: grid; grid-template-columns: 1fr 1.2fr; gap: 3rem; align-items: center; }
+  .start pre { background: var(--code); color: #d6dbe6; border-radius: 12px; padding: 1.4rem; overflow-x: auto; font: 0.85rem/2 var(--mono); min-width: 0; }
+  footer { border-top: 1px solid var(--line); padding-block: 2rem; color: var(--soft); font-size: 0.9rem; }
+
+  @media (max-width: 56rem) {
+    .example, .start, .grid, .day { grid-template-columns: 1fr; }
+    .road li { grid-template-columns: 1fr auto; gap: 0.4rem 1rem; }
+    .road p { grid-column: 1 / -1; grid-row: 2; }
+    .daybody ul { columns: 1; }
+    .hero { padding-block: 3.5rem 2.5rem; }
+    section { padding-block: 3.5rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before { animation: none !important; transition: none !important; } }
+}
+
+view {
+  <div class="top">
+    <nav class="wrap">
+      <span class="mark"><i></i>Ezy</span>
+      <div>
+        <a href="#features">Features</a>
+        <a href="#roadmap">Roadmap</a>
+        <a href="#timeline">Timeline</a>
+        <a href="https://github.com/vicky23sri/ezy">GitHub</a>
+      </div>
+    </nav>
+  </div>
+
+  <div class="stagebg"><div class="wrap">
+    <div class="hero" animate:stagger={0.08s}>
+      <span class="pill" animate:slide={0.5s ease-out}>Early development, day 2</span>
+      <h1 animate:slide={0.5s ease-out}>Animated interfaces, <em>without the extra libraries</em></h1>
+      <p class="lead" animate:slide={0.5s ease-out}>Ezy is a small frontend language. You write one file, the compiler turns it into plain JavaScript, and movement is something you name on a tag.</p>
+      <div animate:slide={0.5s ease-out}>
+        <a class="btn go" href="#start">Get started</a>
+        <a class="btn" href="https://github.com/vicky23sri/ezy">View on GitHub</a>
+      </div>
+    </div>
+
+    <div class="example">
+      <div class="source">
+        <p class="bar">tasks.ezy</p>
+        <pre><span class="k">{"state"}</span>{" task = "}<span class="s">{"\"\""}</span>{"\n"}<span class="k">{"state"}</span>{" tasks = ["}<span class="s">{"\"Write one file\""}</span>{", "}<span class="s">{"\"Run ezy dev\""}</span>{", "}<span class="s">{"\"Watch it move\""}</span>{"]\n\n"}<span class="k">{"view"}</span>{" {\n  "}<span class="t">{"<input"}</span>{" "}<span class="a">{"bind"}</span>{"={task} "}<span class="a">{"on:enter"}</span>{"={"}<span class="k">{"if"}</span>{" task: tasks += task, task = "}<span class="s">{"\"\""}</span>{"}>\n  "}<span class="t">{"<ul"}</span>{">\n    {"}<span class="k">{"#each"}</span>{" tasks "}<span class="k">{"as"}</span>{" item}\n      "}<span class="t">{"<li"}</span>{" "}<span class="a">{"animate:slide"}</span>{" "}<span class="a">{"leave:fade"}</span>{"={0.3s} "}<span class="a">{"animate:move"}</span>{"={0.3s}>\n        {item}\n        "}<span class="t">{"<button"}</span>{" "}<span class="a">{"on:click"}</span>{"={tasks -= item}>Remove"}<span class="t">{"</button"}</span>{">\n      "}<span class="t">{"</li"}</span>{">\n    {"}<span class="k">{"/each"}</span>{"}\n  "}<span class="t">{"</ul"}</span>{">\n}"}</pre>
+      </div>
+      <div class="live">
+        <p class="bar">Running here</p>
+        <div class="app">
+          <input bind={task} on:enter={if task: tasks += task, task = ""} placeholder="Add a task and press Enter" aria-label="New task">
+          <ul>
+            {#each tasks as item}
+              <li animate:slide leave:fade={0.3s} animate:move={0.3s}><span>{item}</span><button on:click={tasks -= item}>Remove</button></li>
+            {/each}
+          </ul>
+          <p class="hint">This is the code on the left, compiled by Ezy.</p>
+        </div>
+      </div>
+    </div>
+  </div></div>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="head" animate:slide={0.6s ease-out scroll}>
+        <h2>What works today</h2>
+        <p>Enough to build small apps and animated pages. It is not ready for large products.</p>
+      </div>
+      <div class="grid" animate:fade={0.8s scroll}>
+        <div><i class="icon blue" aria-hidden="true">↻</i><h3>Updates without hooks</h3><p>Change a value and only the parts that show it change.</p><code>count += 1</code></div>
+        <div><i class="icon violet" aria-hidden="true">✦</i><h3>Animation on tags</h3><p>Fade, slide, scale, rotate, 3D flip and your own keyframes.</p><code>animate:fade</code></div>
+        <div><i class="icon teal" aria-hidden="true">≡</i><h3>Lists that move</h3><p>Items animate in, out and to their new places.</p><code>animate:move</code></div>
+        <div><i class="icon rose" aria-hidden="true">✎</i><h3>Forms and saving</h3><p>Bind inputs, and keep values after a refresh.</p><code>saved total = 0</code></div>
+        <div><i class="icon amber" aria-hidden="true">❐</i><h3>Pages</h3><p>Switch screens with links and a working Back button.</p><code>page "/about"</code></div>
+        <div><i class="icon green" aria-hidden="true">▣</i><h3>Components</h3><p>Reuse parts, pass values and keep them in their own files.</p><code>use "card.ezy"</code></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="roadmap" class="wash">
+    <div class="wrap">
+      <div class="head" animate:slide={0.6s ease-out scroll}>
+        <h2>Roadmap</h2>
+        <p>Our goal is to solve the problems people have with React and Next.js: too much to learn, too much setup and animation that needs more libraries. Speed is not measured yet.</p>
+      </div>
+      <ol class="road" animate:slide={0.7s ease-out scroll}>
+        <li><h3>Language</h3><p>Values, events, conditions, lists and components.</p><span class="state done">Done</span></li>
+        <li><h3>Apps</h3><p>Pages, forms, loading and saving data.</p><span class="state done">Done</span></li>
+        <li><h3>Animation</h3><p>Built-in effects and 3D work. Springs, drag and SVG are left.</p><span class="state now">In progress</span></li>
+        <li><h3>Other libraries</h3><p>Use GSAP and other JavaScript from Ezy.</p><span class="state">Next</span></li>
+        <li><h3>Ready for others</h3><p>Guide, editor colours, licence and speed tests.</p><span class="state">Later</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="timeline">
+    <div class="wrap">
+      <div class="head" animate:slide={0.6s ease-out scroll}>
+        <h2>Daily timeline</h2>
+        <p>What changed, newest first.</p>
+      </div>
+      <Timeline />
+    </div>
+  </section>
+
+  <section id="start" class="wash">
+    <div class="wrap start">
+      <div class="head" animate:slide={0.6s ease-out scroll}>
+        <h2>Get started</h2>
+        <p>You need Rust installed. These commands run this page on your computer.</p>
+      </div>
+      <pre>{"git clone https://github.com/vicky23sri/ezy.git\ncd ezy\ncargo run -- dev site/home.ezy"}</pre>
+    </div>
+  </section>
+
+  <footer><div class="wrap">Ezy is a temporary name. Compiler written in Rust. This page is written in Ezy.</div></footer>
+}

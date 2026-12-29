@@ -48,7 +48,7 @@ fn handle(mut stream: TcpStream, file: &Path) -> std::io::Result<()> {
 
 /// Besides the app itself, only files in the `public` folder beside it can be read.
 pub fn respond(path: &str, file: &Path) -> Response {
-    let Compiled { result: compiled, version } = compile_file(file);
+    let Compiled { result: compiled, version, .. } = compile_file(file);
     let version = version.to_string();
 
     let ok = |kind, body: String| Response { status: "200 OK", kind, body: body.into_bytes() };

@@ -1,0 +1,25 @@
+saved tasks = [] as {title, done: number}
+state draft = ""
+
+style {
+  body { font: 1rem system-ui; max-width: 30rem; margin: 2rem auto; padding: 0 1rem; }
+  li { display: flex; gap: 0.6rem; padding: 0.3rem 0; list-style: none; }
+}
+
+view {
+  <h1>Tasks</h1>
+  <form on:submit={if draft: tasks += {title: draft, done: 0}, draft = ""}>
+    <input bind={draft} aria-label="New task">
+    <button>Add</button>
+  </form>
+  <ul>
+    {#each tasks as task}
+      <li animate:slide leave:fade={0.2s} animate:move={0.3s}>
+        <input type="checkbox" checked={task.done} on:click={task.done = not task.done}>
+        <input bind={task.title}>
+        <button on:click={tasks -= task}>Remove</button>
+      </li>
+    {/each}
+  </ul>
+  <p>{sum(tasks.done)} finished</p>
+}

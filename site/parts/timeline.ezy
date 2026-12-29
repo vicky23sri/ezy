@@ -1,0 +1,51 @@
+// The daily record. After a day's work, add a <Day> at the TOP, one <li> per change.
+
+component Day(number, date, headline) {
+  view {
+    <article class="day">
+      <header>
+        <span class="key"></span>
+        <b class="daynum">Day {number}</b>
+        <span class="date">{date}</span>
+      </header>
+      <div class="daybody">
+        <h3>{headline}</h3>
+        <ul><slot /></ul>
+      </div>
+    </article>
+  }
+}
+
+component Timeline {
+  view {
+    <div class="track">
+      <Day number="4" date="29 December 2026" headline="Getting ready to launch">
+        <li>An MIT license, so anyone can use the code</li>
+        <li>Loading and failure messages, counting a list, and choosing a value with if / else</li>
+        <li>Multiply, divide, remainder and computed values</li>
+        <li>A comparison with React and Next.js, including where they are ahead</li>
+      </Day>
+      <Day number="3" date="26 December 2026" headline="The things real apps need">
+        <li>Change one field of a record, and attributes that follow a value</li>
+        <li>Addresses such as /users/:id, and not with brackets</li>
+        <li>More events, dragging, springs and SVG drawings</li>
+        <li>The first screen written into the built HTML</li>
+      </Day>
+      <Day number="2" date="24 December 2026" headline="From demos to real apps, then 3D">
+        <li>Values that survive a page refresh</li>
+        <li>Totals, and conditions joined with and / or</li>
+        <li>Pages with links and a working Back button</li>
+        <li>3D flip and tilt</li>
+        <li>Your own JavaScript, so GSAP and other libraries work</li>
+        <li>This page, written in Ezy, with a short film on the first screen</li>
+      </Day>
+      <Day number="1" date="23 December 2026" headline="The language exists">
+        <li>Compiler in Rust that writes plain JavaScript, with no virtual DOM</li>
+        <li>Animations on tags: on load, hover, click and scroll, leaving and moving</li>
+        <li>Inputs, conditions, lists, records and loading data</li>
+        <li>Components, slots and multiple files</li>
+        <li>Dev server that reloads on save</li>
+      </Day>
+    </div>
+  }
+}

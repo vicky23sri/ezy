@@ -65,7 +65,23 @@ impl Parser {
             match self.ident("`state` or `view`")?.as_str() {
                 "state" => states.push(self.state()?),
                 "saved" => states.push(State { saved: true, ..self.state()? }),
-                "load" => states.push(self.load()?),
+                "computed" => states.push(self.computed()?),
+                "load" => {
+                    let list = self.load()?;
+                    // Whether it is still on its way, and whether it did not arrive.
+                    for (status, start) in [("loading", "1"), ("failed", "0")] {
+                        states.push(State {
+                            computed: false,
+                            saved: false,
+                            load: None,
+                            of: None,
+                            name: status_name(&list.name, status),
+                            value: Expr::Number(start.into()),
+                            pos: list.pos,
+                        });
+                    }
+                    states.push(list);
+                }
                 "component" => components.push(self.component()?),
                 "use" => {
                     let pos = self.pos();
@@ -101,11 +117,23 @@ impl Parser {
                     let Token::Str(path) = self.next() else {
                         return Err(Error::new(at, "write it as `page \"/about\" { ... }`"));
                     };
-                    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_/".contains(c);
-                    if !path.starts_with('/') || path.starts_with("//") || !path.chars().all(plain) {
-                        return Err(Error::new(at, "an address starts with `/` and uses a-z, 0-9, `-` and `_`"));
+                    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_".contains(c);
+                    let part = |p: &str| match p.strip_prefix(':') {
+                        // It becomes a name in your code.
+                        Some(name) => name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| plain(c) && c != '-'),
+                        None => p.chars().all(plain),
+                    };
+                    if !path.starts_with('/') || path.starts_with("//") || !path.split('/').all(part) {
+                        return Err(Error::new(at, "an address starts with `/` and uses a-z, 0-9, `-` and `_`, as in `/users/:id`"));
                     }
-                    if pages.iter().any(|(other, ..)| *other == path) {
+                    let mut names: Vec<&str> = params(&path).collect();
+                    names.sort();
+                    if names.windows(2).any(|pair| pair[0] == pair[1]) {
+                        return Err(Error::new(at, "each `:name` in an address must be different"));
+                    }
+                    // `/users/:id` and `/users/:name` are the same address.
+                    let shape = |p: &str| p.split('/').map(|s| if s.starts_with(':') { ":" } else { s }).collect::<Vec<_>>().join("/");
+                    if pages.iter().any(|(other, ..)| shape(other) == shape(&path)) {
                         return Err(Error::new(at, format!("there are two pages at `{path}`")));
                     }
                     self.expect(Token::LBrace, "`{` after the address")?;
@@ -151,7 +179,7 @@ impl Parser {
         if of.is_some() && !matches!(&value, Expr::List(items, _) if items.is_empty()) {
             return Err(Error::new(pos, "`as` describes an empty list, as in `state users = [] as {name}`"));
         }
-        Ok(State { saved: false, load: None, of, name, value, pos })
+        Ok(State { computed: false, saved: false, load: None, of, name, value, pos })
     }
 
     /// An optional `as numbers` or `as {name, age: number}`.
@@ -195,6 +223,15 @@ impl Parser {
         }
     }
 
+    /// What follows the word `computed`: `total = price * count`.
+    fn computed(&mut self) -> Result<State, Error> {
+        let pos = self.pos();
+        let name = self.ident("a name after `computed`")?;
+        self.expect(Token::Assign, "`=` and how to work it out")?;
+        let value = self.expr()?;
+        Ok(State { computed: true, saved: false, load: None, of: None, name, value, pos })
+    }
+
     /// What follows the word `load`: a list that starts empty and is fetched.
     fn load(&mut self) -> Result<State, Error> {
         let pos = self.pos();
@@ -205,7 +242,7 @@ impl Parser {
             return Err(Error::new(at, "expected an address in quotes, like \"users.json\""));
         };
         let of = self.item_type()?;
-        Ok(State { saved: false, load: Some(url), of, name, value: Expr::List(Vec::new(), pos), pos })
+        Ok(State { computed: false, saved: false, load: Some(url), of, name, value: Expr::List(Vec::new(), pos), pos })
     }
 
     /// What follows the word `component`.
@@ -360,6 +397,7 @@ impl Parser {
             attrs: Vec::new(),
             events: Vec::new(),
             actions: Vec::new(),
+            live: Vec::new(),
             bind: None,
             classes: Vec::new(),
             args: Vec::new(),
@@ -368,6 +406,7 @@ impl Parser {
             leave: None,
             glide: None,
             tilt: None,
+            drag: None,
             stagger_ms: 0,
             children: Vec::new(),
         };
@@ -400,6 +439,19 @@ impl Parser {
                             };
                             element.stagger_ms =
                                 time.ok_or_else(|| Error::new(pos, "`animate:stagger` needs a time, like {0.1s}"))?;
+                        }
+                        "animate" if what == "drag" => {
+                            let mut back = false;
+                            if *self.peek() == Token::Assign {
+                                self.next();
+                                match self.next() {
+                                    Token::Raw(text) if text.trim() == "back" => back = true,
+                                    _ => return Err(Error::new(pos, "write `animate:drag`, or `animate:drag={back}` to return it")),
+                                }
+                            }
+                            if element.drag.replace(back).is_some() {
+                                return Err(Error::new(pos, "this tag already has `animate:drag`"));
+                            }
                         }
                         "animate" if what == "tilt" => {
                             let mut degrees = Some(10);
@@ -464,6 +516,7 @@ impl Parser {
                     self.expect(Token::LBrace, "`{` after `bind=`")?;
                     let target_pos = self.pos();
                     let target = self.ident("a state name")?;
+                    let target = self.field_of(target)?;
                     self.expect(Token::RBrace, "`}` after the state name")?;
                     if element.bind.replace((target, target_pos)).is_some() {
                         return Err(Error::new(pos, "this tag already has `bind`"));
@@ -490,7 +543,21 @@ impl Parser {
                         let pos = self.pos();
                         match self.next() {
                             Token::Str(text) => value = text,
-                            _ => return Err(Error::new(pos, "an attribute value must be text in quotes")),
+                            Token::LBrace => {
+                                let value = self.expr()?;
+                                self.expect(Token::RBrace, "`}` after the value")?;
+                                // These would run the value as code.
+                                let lower = name.to_ascii_lowercase();
+                                // SVG's `<set>` and `<animate>` can write an address, and `<meta>` can redirect.
+                                let tag = element.tag.to_ascii_lowercase();
+                                let writes = (tag == "set" || tag == "animate") && ["to", "from", "by", "values", "attributename"].contains(&lower.as_str());
+                                if lower.starts_with("on") || lower == "srcdoc" || tag == "script" || tag == "meta" || writes {
+                                    return Err(Error::new(pos, format!("`{name}` on `<{}>` cannot follow a value; events are written `on:click={{...}}`", element.tag)));
+                                }
+                                element.live.push((name, value));
+                                continue;
+                            }
+                            _ => return Err(Error::new(pos, "an attribute value is text in quotes or a value in braces")),
                         }
                     }
                     element.attrs.push((name, value));
@@ -505,11 +572,21 @@ impl Parser {
                 || !element.actions.is_empty()
                 || element.glide.is_some()
                 || element.tilt.is_some()
+                || element.drag.is_some()
                 || element.leave.is_some()
                 || element.stagger_ms > 0
                 || !element.animations.is_empty())
         {
             return Err(Error::new(start, "put `bind`, `class:`, `use:` and animations on the tags inside the component"));
+        }
+        for (i, (name, _)) in element.live.iter().enumerate() {
+            let twice = element.attrs.iter().any(|(other, _)| other == name) || element.live[..i].iter().any(|(other, _)| other == name);
+            if twice {
+                return Err(Error::new(start, format!("`{name}` is given twice on this tag")));
+            }
+            if (name == "class" && !element.classes.is_empty()) || (name == "value" && element.bind.is_some()) {
+                return Err(Error::new(start, format!("`{name}={{...}}` cannot be used together with `class:` or `bind`")));
+            }
         }
         if VOID_TAGS.contains(&element.tag.as_str()) {
             self.depth -= 1;
@@ -604,6 +681,8 @@ impl Parser {
                         .ok_or_else(|| Error::new(pos, "`delay` needs a time, like 0.2s"))?;
                 } else if let Some(ms) = time_ms(word) {
                     current.duration_ms = ms;
+                } else if word == "spring" {
+                    current.easing = SPRING.into();
                 } else if EASINGS.contains(&word) {
                     current.easing = word.into();
                 } else {
@@ -623,6 +702,16 @@ impl Parser {
         Ok(Animation { trigger: trigger.unwrap_or(Trigger::Load), steps })
     }
 
+    /// Turns `name` into `name.field` if a field follows.
+    fn field_of(&mut self, name: String) -> Result<String, Error> {
+        if *self.peek() != Token::Dot {
+            return Ok(name);
+        }
+        self.next();
+        let field = self.ident("a field name after `.`")?;
+        Ok(format!("{name}.{field}"))
+    }
+
     /// Changes separated by `,`.
     fn actions(&mut self, depth: usize) -> Result<Vec<Action>, Error> {
         let mut actions = vec![self.action(depth)?];
@@ -637,7 +726,7 @@ impl Parser {
         let pos = self.pos();
         let target = self.ident("a state name")?;
         // A state may be called `if`, and then an operator follows it.
-        if target == "if" && !matches!(self.peek(), Token::Assign | Token::PlusAssign | Token::MinusAssign) {
+        if target == "if" && !matches!(self.peek(), Token::Assign | Token::PlusAssign | Token::MinusAssign | Token::Dot) {
             if depth >= 20 {
                 return Err(Error::new(pos, "too many `if`s inside each other"));
             }
@@ -650,6 +739,7 @@ impl Parser {
             let target = self.ident("a name after `emit`")?;
             return Ok(Action { target, op: Assign::Emit, value: Expr::Number("0".into()), body: Vec::new(), pos });
         }
+        let target = self.field_of(target)?;
         let op_pos = self.pos();
         let op = match self.next() {
             Token::Assign => Assign::Set,
@@ -663,7 +753,27 @@ impl Parser {
 
     /// Comparisons joined by `and` and `or`; `and` binds tighter.
     fn expr(&mut self) -> Result<Expr, Error> {
-        self.joined("or", Op::Or, |p| p.joined("and", Op::And, Self::comparison))
+        // A state may be called `if`, and then no value follows it.
+        let chooses = matches!(self.peek(), Token::Ident(w) if w == "if")
+            && match self.tokens.get(self.at + 1) {
+                Some((Token::Ident(w), _)) => w != "and" && w != "or" && w != "else",
+                Some((Token::Number(_) | Token::Str(_) | Token::LParen, _)) => true,
+                _ => false,
+            };
+        if !chooses {
+            return self.joined("or", Op::Or, |p| p.joined("and", Op::And, Self::negation));
+        }
+        let pos = self.pos();
+        self.next();
+        let condition = self.nested(Self::expr)?;
+        self.expect(Token::Colon, "`:` after the condition, as in `{if paid: \"Paid\" else \"Unpaid\"}`")?;
+        let yes = self.nested(Self::expr)?;
+        let at = self.pos();
+        if self.ident("`else` and the other value")? != "else" {
+            return Err(Error::new(at, "expected `else` and the other value"));
+        }
+        let no = self.nested(Self::expr)?;
+        Ok(Expr::Choose(Box::new(condition), Box::new(yes), Box::new(no), pos))
     }
 
     fn joined(&mut self, word: &str, op: Op, part: fn(&mut Self) -> Result<Expr, Error>) -> Result<Expr, Error> {
@@ -681,6 +791,34 @@ impl Parser {
         Ok(left)
     }
 
+    /// `not` covers one comparison: `not a == b` is `not (a == b)`.
+    fn negation(&mut self) -> Result<Expr, Error> {
+        // A state may be called `not`, and then no value follows it.
+        let applies = matches!(self.peek(), Token::Ident(w) if w == "not")
+            && match self.tokens.get(self.at + 1) {
+                Some((Token::Ident(w), _)) => w != "and" && w != "or",
+                Some((Token::Number(_) | Token::Str(_) | Token::LParen, _)) => true,
+                _ => false,
+            };
+        if !applies {
+            return self.comparison();
+        }
+        self.next();
+        let inner = self.nested(Self::negation)?;
+        Ok(Expr::Not(Box::new(inner)))
+    }
+
+    /// Stops `((((...` and `not not not...` from overflowing the stack.
+    fn nested(&mut self, part: fn(&mut Self) -> Result<Expr, Error>) -> Result<Expr, Error> {
+        self.depth += 1;
+        if self.depth > 100 {
+            return Err(Error::new(self.pos(), "this expression is nested too deeply"));
+        }
+        let inner = part(self);
+        self.depth -= 1;
+        inner
+    }
+
     /// A value, or one comparison between two.
     fn comparison(&mut self) -> Result<Expr, Error> {
         let left = self.sum()?;
@@ -695,12 +833,34 @@ impl Parser {
     }
 
     fn sum(&mut self) -> Result<Expr, Error> {
-        let mut left = self.term()?;
+        let mut left = self.product()?;
         let mut count = 0;
         loop {
             let op = match self.peek() {
                 Token::Plus => Op::Add,
                 Token::Minus => Op::Sub,
+                _ => return Ok(left),
+            };
+            let pos = self.pos();
+            self.next();
+            count += 1;
+            if count > 100 {
+                return Err(Error::new(pos, "this expression is too long"));
+            }
+            let right = self.product()?;
+            left = Expr::Binary(Box::new(left), op, Box::new(right), pos);
+        }
+    }
+
+    /// `*`, `/` and `%` go before `+` and `-`.
+    fn product(&mut self) -> Result<Expr, Error> {
+        let mut left = self.term()?;
+        let mut count = 0;
+        loop {
+            let op = match self.peek() {
+                Token::Star => Op::Mul,
+                Token::Slash => Op::Div,
+                Token::Percent => Op::Rem,
                 _ => return Ok(left),
             };
             let pos = self.pos();
@@ -719,6 +879,11 @@ impl Parser {
         match self.next() {
             Token::Number(n) => Ok(Expr::Number(n)),
             Token::Str(s) => Ok(Expr::Str(s)),
+            Token::LParen => {
+                let inner = self.nested(Self::expr)?;
+                self.expect(Token::RParen, "`)` to close `(`")?;
+                Ok(inner)
+            }
             Token::Ident(name) if name == "sum" && *self.peek() == Token::LParen => {
                 self.next();
                 let inner = self.expr()?;
@@ -727,6 +892,18 @@ impl Parser {
                     Expr::Field(list, field, _) => Expr::Sum(list, Some(field), pos),
                     list => Expr::Sum(Box::new(list), None, pos),
                 })
+            }
+            Token::Ident(name) if name == "count" && *self.peek() == Token::LParen => {
+                self.next();
+                let inner = self.nested(Self::expr)?;
+                self.expect(Token::RParen, "`)` to close `count(`")?;
+                Ok(Expr::Count(Box::new(inner), pos))
+            }
+            Token::Ident(name) if (name == "loading" || name == "failed") && *self.peek() == Token::LParen => {
+                self.next();
+                let list = self.ident("a name from `load`")?;
+                self.expect(Token::RParen, "`)` after the name")?;
+                Ok(Expr::Name(status_name(&list, &name), pos))
             }
             Token::Ident(name) => {
                 let value = Expr::Name(name, pos);
@@ -787,10 +964,13 @@ impl Parser {
     }
 }
 
+/// Goes past the end, comes back and settles.
+const SPRING: &str = "linear(0, 0.39, 0.89, 1.17, 1.18, 1.07, 0.96, 0.94, 0.97, 1.01, 1.02, 1.01, 1, 1)";
+
 const EASINGS: &[&str] = &["linear", "ease", "ease-in", "ease-out", "ease-in-out"];
 
 const RESERVED: &[&str] = &[
-    "fade", "slide", "scale", "rotate", "flip", "tilt", "stagger", "move", "then", "delay", "load", "hover", "click", "scroll", "linear",
+    "fade", "slide", "scale", "rotate", "flip", "tilt", "drag", "spring", "stagger", "move", "then", "delay", "load", "hover", "click", "scroll", "linear",
     "ease", "from", "to",
 ];
 
@@ -841,7 +1021,13 @@ fn add_pages(view: &mut Option<Vec<Node>>, pages: Vec<(String, Pos, Vec<Node>)>,
     if !pages.iter().any(|(path, ..)| path == "/") {
         return Err(Error::new(pos, "one page needs the address `/`, to start on"));
     }
-    let paths = pages.iter().map(|(path, ..)| path.clone()).collect();
+    let paths: Vec<String> = pages.iter().map(|(path, ..)| path.clone()).collect();
+    let mut names: Vec<String> = Vec::new();
+    for name in paths.iter().flat_map(|path| params(path)) {
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
     let shown: Vec<Node> = pages
         .into_iter()
         .map(|(path, pos, nodes)| {
@@ -859,7 +1045,12 @@ fn add_pages(view: &mut Option<Vec<Node>>, pages: Vec<(String, Pos, Vec<Node>)>,
         }
     }
     let value = Expr::Str("/".into());
-    states.insert(0, State { saved: false, load: None, of: None, name: ROUTE.into(), value, pos });
+    states.insert(0, State { computed: false, saved: false, load: None, of: None, name: ROUTE.into(), value, pos });
+    // Declared before the address is first read, which fills them in.
+    for name in names.into_iter().rev() {
+        let value = Expr::Str(String::new());
+        states.insert(0, State { computed: false, saved: false, load: None, of: None, name, value, pos });
+    }
     Ok(paths)
 }
 
@@ -882,6 +1073,11 @@ fn place_pages(nodes: &mut Vec<Node>, pages: &[Node]) -> usize {
         i += 1;
     }
     found
+}
+
+/// The hidden state behind `loading(users)` and `failed(users)`.
+fn status_name(list: &str, status: &str) -> String {
+    format!("{list}${status}")
 }
 
 fn comparison(token: &Token) -> Option<Op> {

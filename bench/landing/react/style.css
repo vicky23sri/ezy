@@ -1,0 +1,3 @@
+body { font: 1rem system-ui; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+.cards { display: flex; gap: 1rem; flex-wrap: wrap; }
+.card { flex: 1; padding: 1rem; border: 1px solid #ddd; border-radius: 8px; }

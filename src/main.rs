@@ -33,7 +33,8 @@ fn dev(file: &str, port: &str) -> Result<(), String> {
 }
 
 fn build(file: &str) -> Result<(), String> {
-    let js = ezy::load::compile_file(Path::new(file)).result?;
+    let compiled = ezy::load::compile_file(Path::new(file));
+    let js = compiled.result?;
     let dist = Path::new("dist");
     let write = |name: &str, text: &str| {
         std::fs::write(dist.join(name), text).map_err(|e| format!("cannot write dist/{name}: {e}"))
@@ -45,7 +46,11 @@ fn build(file: &str) -> Result<(), String> {
         copy(&public, dist).map_err(|e| format!("cannot copy {}: {e}", public.display()))?;
     }
     write("app.js", &js)?;
-    write("index.html", &ezy::index_html(&js))
+    let html = match &compiled.page {
+        Some(page) => ezy::prerendered_html(&js, page),
+        None => ezy::index_html(&js),
+    };
+    write("index.html", &html)
 }
 
 /// Copies a folder's files. Links are skipped, so nothing outside is picked up.

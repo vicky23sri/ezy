@@ -330,7 +330,7 @@ fn saved_values() {
 fn sums() {
     let js = compile("state n = [] as numbers state e = [] as {name, price: number} view { {sum(n)} {sum(e.price) + 1} {#if sum(e.price) > 100} big {/if} }").unwrap();
     assert!(js.contains("total(s_n)") && js.contains("total(s_e.map((x) => x[\"price\"]))"), "{js}");
-    assert!(js.contains("[\"e\"]"), "{js}");
+    assert!(js.contains("[\"e\", \".price\"]"), "{js}");
     assert!(compile("component T(v) { view { {v} } } state n = [1] view { <T v={sum(n)} /> }").is_ok());
     assert!(compile("state sum = 1 view { {sum} }").is_ok());
     for bad in ["state n = [\"a\"] view { {sum(n)} }", "state n = 1 view { {sum(n)} }", "state e = [{p: \"x\"}] view { {sum(e.p)} }", "state e = [{p: 1}] view { {sum(e)} }"] {
@@ -399,4 +399,128 @@ fn your_own_javascript() {
     for bad in ["../x.js", "/x.js", "app.js", "x.ts", "a//b.js"] {
         assert!(error(&format!("js \"{bad}\" view {{ <p>x</p> }}")).contains("public"), "{bad}");
     }
+}
+
+#[test]
+fn record_fields_can_change() {
+    let js = compile("state tasks = [{title: \"a\", done: 0}] view { {#each tasks as t}<p class:done={t.done} on:click={t.done = 1}>{t.title}</p><input bind={t.title}>{/each} <p>{sum(tasks.done)}</p> }").unwrap();
+    assert!(js.contains("s_t[\"done\"] = 1; changed(\".done\"); changed(\".\");"), "{js}");
+    assert!(js.contains("watch(root, [\"tasks\", \".done\"]"), "{js}");
+    assert!(js.contains("bindField("), "{js}");
+    let bad = |action: &str| error(&format!("state u = {{age: 1}} view {{ <p on:click={{{action}}}></p> }}"));
+    assert!(bad("u.age = \"x\"").contains("number and text"));
+    assert!(bad("u.nope = 1").contains("no field `nope`"));
+    assert!(bad("nobody.age = 1").contains("unknown name"));
+    let component = "component Row(task) { view { <p on:click={task.done = 1}></p> } } state t = {done: 0} view { <Row task={t} /> }";
+    assert!(error(component).contains("input"));
+}
+
+#[test]
+fn addresses_with_a_changing_part() {
+    let js = compile("view { <a href=\"/users/5\">u</a> <pages /> } page \"/\" { <p>h</p> } page \"/users/:id\" { <p>{id}</p> } page \"/users/new\" { <p>n</p> }").unwrap();
+    assert!(js.contains("const pages = [\"/\", \"/users/new\", \"/users/:id\"];"), "{js}");
+    assert!(js.contains("\"#/users/5\"") && js.contains("location.hash === "), "{js}");
+    let page = |path: &str| format!("page \"/\" {{ <p>h</p> }} page \"{path}\" {{ <p></p> }}");
+    assert!(error(&page("/a/:")).contains("/users/:id"));
+    assert!(error(&page("/a/:x/:x")).contains("different"));
+    assert!(error(&format!("{} page \"/u/:b\" {{ }}", page("/u/:a"))).contains("two pages"));
+    assert!(error(&format!("state id = 1 {}", page("/u/:id"))).contains("declared twice"));
+    assert!(error("view { <a href=\"/users\">u</a> <pages /> } page \"/\" { } page \"/users/:id\" { }").contains("no `page"));
+}
+
+#[test]
+fn not_and_brackets() {
+    let js = compile("state a = 1 state b = 0 view { {#if not (a or b) and not a == 2} x {/if} {(a + 1) - (2 - b)} }").unwrap();
+    assert!(js.contains("Number(!truthy(Number(truthy(s_a) || truthy(s_b))))"), "{js}");
+    assert!(js.contains("Number(!truthy(Number(s_a === 2)))"), "{js}");
+    assert!(compile("state not = 1 view { {not} {#if not and 1} x {/if} }").is_ok());
+    assert!(error("view { {(1} }").contains("`)`"));
+    let deep = format!("view {{ {{{}1}} }}", "(".repeat(100000));
+    assert!(error(&deep).contains("too deeply"));
+    let many = format!("view {{ {{{}1}} }}", "not ".repeat(100000));
+    assert!(error(&many).contains("too deeply"));
+}
+
+#[test]
+fn attributes_that_follow_a_value() {
+    let js = compile("state t = {done: 0, id: 3} view { <input type=\"checkbox\" checked={t.done} on:click={t.done = not t.done}> <a href={\"/u/\" + t.id}>x</a> <pages /> } page \"/\" { } page \"/u/:n\" { }").unwrap();
+    assert!(js.contains("watch(root, [\".done\", \"t\"]") || js.contains("watch(root, [\"t\", \".done\"]"), "{js}");
+    assert!(js.contains("\"href\", (\"/u/\" + s_t[\"id\"]), pages)"), "{js}");
+    for bad in ["<p onclick={a}></p>", "<iframe srcdoc={a}></iframe>", "<p title=\"x\" title={a}></p>", "<p class={a} class:on={a}></p>", "<p title={[1]}></p>"] {
+        assert!(compile(&format!("state a = \"\" view {{ {bad} }}")).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn record_bind_follows_the_record() {
+    let js = compile("state u = {name: \"a\"} view { <input bind={u.name}> }").unwrap();
+    assert!(js.contains("[\"u\", \".name\"], () => s_u, \"name\");"), "{js}");
+    assert!(error("state u = {a: 1} view { <input bind={u}> }").contains("is a record"));
+    assert!(compile("state if = {a: 1} view { <p on:click={if.a = 2}></p> }").is_ok());
+}
+
+#[test]
+fn events_drag_and_svg() {
+    let js = compile("component P(w) { state x = 0 view { <p on:move={x = pointer.x + w}>{x}</p> } } state n = 0 view { <P w={n} /> <form on:submit={n += 1}></form> <div animate:drag={back} on:hover={n = 1}></div> <svg><circle r={n} /></svg> <p></p> }").unwrap();
+    assert!(js.contains("\"pointermove\"") && js.contains("s_pointer[\"x\"]"), "{js}");
+    assert!(js.contains("e.preventDefault()") && js.contains("\"pointerenter\"") && js.contains("drag(n"), "{js}");
+    assert_eq!(js.matches("createElementNS").count(), 2, "{js}");
+    assert!(error("view { <p on:swipe={a = 1}></p> }").contains("there is no `on:swipe`"));
+    assert!(error("state pointer = 1 view { <p on:move={pointer = 1}></p> }").contains("another name"));
+    assert!(error("view { <p on:move={pointer.x = 1}></p> }").contains("only be read"));
+}
+
+#[test]
+fn first_screen_and_springs() {
+    let source = "title \"A <b>\" style { p { color: red } } state n = 2 state tasks = [{t: \"<img>\", done: 1}] state bad = \"javascript:x\" view { <p animate:fade={spring}>{n + 1}</p> {#each tasks as task}<li class:done={task.done}>{task.t}</li>{/each} <a href={bad}>x</a> {#if not n} hidden {/if} }";
+    let dir = std::env::temp_dir().join(format!("ezy-prerender-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.ezy"), source).unwrap();
+    let compiled = ezy::load::compile_file(&dir.join("a.ezy"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let js = compiled.result.unwrap();
+    let html = ezy::prerendered_html(&js, &compiled.page.unwrap());
+    assert!(html.contains("<title>A &lt;b&gt;</title>"), "{html}");
+    assert!(html.contains("<p data-ezy-wait=\"\">3</p>"), "{html}");
+    assert!(html.contains("<li class=\"done\">&lt;img&gt;</li>"), "{html}");
+    assert!(html.contains("<a>x</a>") && !html.contains("hidden</body>"), "{html}");
+    assert!(js.contains("linear(0, 0.39"), "{js}");
+}
+
+#[test]
+fn data_cannot_become_code() {
+    for bad in ["<script>{a}</script>", "<script>{#if a} x {/if}</script>", "<svg><set attributeName=\"href\" to={a} /></svg>", "<meta content={a}>"] {
+        assert!(compile(&format!("state a = \"\" view {{ {bad} }}")).is_err(), "{bad}");
+    }
+    let js = compile("view { <pages /> } page \"/\" { } page \"/u/:id\" { <p>{id}</p> }").unwrap();
+    assert!(js.contains("[\"route$\", \"id\"]") && js.contains("JSON.stringify([s_id])"), "{js}");
+}
+
+#[test]
+fn counting_and_choosing() {
+    let js = compile("state a = [1, 2] state on = 0 view { <p>{count(a)} {if on: \"yes\" else \"no\"}</p> }").unwrap();
+    assert!(js.contains("s_a.length") && js.contains("(truthy(s_on) ? \"yes\" : \"no\")"), "{js}");
+    // Both names stay usable as states.
+    compile("state count = 1 view { <p>{count + 1}</p> }").unwrap();
+    assert!(error("state a = 1 view { {count(a)} }").contains("counts a list"));
+    assert!(error("state a = 1 view { {if a: 1 else \"x\"} }").contains("both numbers") || error("state a = 1 view { {if a: 1 else \"x\"} }").contains("both text"));
+    assert!(error("state a = 1 view { {if a: 1} }").contains("else"));
+}
+
+#[test]
+fn loading_and_failure() {
+    let js = compile("load users = \"u.json\" view { {#if loading(users)} <p>Wait</p> {/if} {#if failed(users)} <p>No</p> {/if} }").unwrap();
+    assert!(js.contains("s_users$failed = Number(!items)") && js.contains("reflow(() => set(null))"), "{js}");
+    assert!(error("state a = [] view { {#if failed(a)} x {/if} }").contains("`failed(a)` needs a line like `load a"));
+}
+
+#[test]
+fn arithmetic_and_computed_values() {
+    let js = compile("state price = 4 state n = 3 computed total = price * n + 10 / 2 % 3 view { <p>{total}</p> <br/> }").unwrap();
+    assert!(js.contains("((s_price * s_n) + ((10 / 2) % 3))"), "{js}");
+    assert!(js.contains("watch(root, [\"price\", \"n\"], () => { s_total ="), "{js}");
+    assert!(error("state a = 1 computed b = a view { <button on:click={b = 2}>x</button> }").contains("is computed"));
+    assert!(error("state a = 1 computed b = a view { <input bind={b}> }").contains("is computed"));
+    assert!(error("computed l = [1] view { }").contains("number or text"));
+    assert!(error("state a = \"x\" view { {a * 2} }").contains("cannot be combined"));
 }

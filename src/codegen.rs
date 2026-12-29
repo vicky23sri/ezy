@@ -34,10 +34,11 @@ async function fill(url, fits, set) {
       throw new Error("the list does not hold what `load` expects");
     }
     reflow(() => set(items));
-    flush();
   } catch (error) {
     console.error(`could not load ${url}:`, error);
+    reflow(() => set(null));
   }
+  flush();
 }
 // `saved` values live in this browser's storage. Storage can be blocked or
 // full, and what is in it can be from an older version of the app.
@@ -53,17 +54,98 @@ function restore(name, fits, start) {
 }
 // Saves after each change, never before one, so a new starting value still shows.
 function keep(name, get) {
-  if (!watchers.has(name)) watchers.set(name, new Set());
-  watchers.get(name).add(() => {
+  // Only a value that really changed is written, so the others keep following the code.
+  let last = JSON.stringify(get());
+  const save = () => {
     try {
-      localStorage.setItem(storageKey(name), JSON.stringify(get()));
+      const text = JSON.stringify(get());
+      if (text === last) return;
+      localStorage.setItem(storageKey(name), text);
+      last = text;
     } catch (error) {
       console.error(`could not save ${name}:`, error);
     }
+  };
+  // `.` means that a field of some record changed.
+  for (const channel of [name, "."]) {
+    if (!watchers.has(channel)) watchers.set(channel, new Set());
+    watchers.get(channel).add(save);
+  }
+}
+// `bind={item.field}`: an input box and one field of a record show the same thing.
+function bindField(owner, el, names, record, field) {
+  const number = typeof record()[field] === "number";
+  if (number && !el.getAttribute("type")) el.type = "number";
+  watch(owner, names, () => {
+    const value = record()[field];
+    if ((number ? el.valueAsNumber : el.value) !== value) el.value = value;
+  });
+  el.addEventListener("input", () => {
+    // A half-typed number reads as NaN, so the last good value stays.
+    if (number && Number.isNaN(el.valueAsNumber)) return;
+    record()[field] = number ? el.valueAsNumber : el.value;
+    reflow(() => {
+      changed(`.${field}`);
+      changed(".");
+    });
+    flush();
   });
 }
 // Rounded to 15 digits, so that 0.1 and 0.2 add up to 0.3.
 const total = (list) => Number(list.reduce((sum, x) => sum + x, 0).toPrecision(15));
+// Where the pointer is on the element: in pixels, or in a drawing's own units.
+function pointerOn(e) {
+  const el = e.currentTarget;
+  const matrix = el instanceof SVGGraphicsElement && el.getScreenCTM();
+  const at = matrix
+    ? new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+    : { x: e.clientX - el.getBoundingClientRect().x, y: e.clientY - el.getBoundingClientRect().y };
+  return { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
+}
+// Follows the pointer while it is held down, then stays or returns.
+function drag(el, back) {
+  let x = 0;
+  let y = 0;
+  let from = null;
+  el.style.touchAction = "none";
+  el.style.cursor = "grab";
+  el.addEventListener("dragstart", (e) => e.preventDefault());
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button, input, textarea, select, a")) return;
+    for (const running of el.getAnimations()) running.finish();
+    el.setPointerCapture(e.pointerId);
+    el.style.transition = "none";
+    el.style.cursor = "grabbing";
+    from = [e.clientX - x, e.clientY - y];
+  });
+  let moved = false;
+  let start = null;
+  el.addEventListener("pointerdown", (e) => {
+    moved = false;
+    start = [e.clientX, e.clientY];
+  });
+  // Letting go after a drag is not a click.
+  el.addEventListener("click", (e) => moved && e.stopImmediatePropagation(), true);
+  el.addEventListener("pointermove", (e) => {
+    if (!from) return;
+    moved ||= Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 4;
+    x = e.clientX - from[0];
+    y = e.clientY - from[1];
+    el.style.translate = `${x}px ${y}px`;
+  });
+  const release = () => {
+    if (!from) return;
+    from = null;
+    el.style.cursor = "grab";
+    if (!back) return;
+    x = y = 0;
+    // A small overshoot, like a spring.
+    el.style.transition = motion ? "translate 0.5s cubic-bezier(0.3, 1.6, 0.5, 1)" : "none";
+    el.style.translate = "";
+  };
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+}
 // The side under the pointer sinks, as if pressed.
 function tilt(el, degrees) {
   if (!motion) return;
@@ -75,6 +157,57 @@ function tilt(el, degrees) {
     el.style.transform = `perspective(600px) rotateX(${-y * degrees}deg) rotateY(${x * degrees}deg)`;
   });
   el.addEventListener("pointerleave", () => (el.style.transform = ""));
+}
+// `%20` and the like, as written by the browser into an address.
+function readable(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+// `name={value}` on a tag. The value may come from a server, so an address
+// that would run code is left out.
+const switches = new Set(["autofocus", "autoplay", "checked", "controls", "disabled", "hidden", "loop", "multiple", "muted", "open", "playsinline", "readonly", "required", "selected", "allowfullscreen", "formnovalidate", "inert", "novalidate", "reversed"]);
+const addresses = new Set(["action", "data", "formaction", "href", "poster", "src", "xlink:href"]);
+function attribute(el, given, value, pages) {
+  const name = given.toLowerCase();
+  if (switches.has(name)) {
+    const on = truthy(value);
+    el.toggleAttribute(name, on);
+    if (name === "checked" || name === "selected" || name === "muted") el[name] = on;
+    return;
+  }
+  let text = String(value);
+  // Browsers ignore spaces and control characters inside a scheme.
+  const bare = text.replace(/[\u0000-\u0020]/g, "").toLowerCase();
+  const picture = name === "src" && el.tagName === "IMG" && bare.startsWith("data:image/");
+  if (addresses.has(name) && /^(javascript|vbscript|data):/.test(bare) && !picture) {
+    console.error(`${name} was left out, because it would run code: ${text}`);
+    return el.removeAttribute(name);
+  }
+  const parts = text.split("/");
+  const toPage = text.startsWith("/") && !text.startsWith("//") && pages.some((page) => {
+    // A value that is empty or holds a `/` still stays inside the app.
+    const fixed = page.slice(0, page.indexOf(":"));
+    if (page.includes(":") && fixed.length > 1 && text.startsWith(fixed)) return true;
+    const wanted = page.split("/");
+    return wanted.length === parts.length && wanted.every((w, i) => (w.startsWith(":") ? parts[i] !== "" : w === parts[i]));
+  });
+  if (toPage) {
+    text = `#${encodeURI(text)}`;
+    if ((location.hash || '#/') === text) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  }
+  el.setAttribute(given, text);
+  if (name !== "value") return;
+  if (el.value !== text) el.value = text;
+  // The options of a `<select>` may arrive after its value.
+  if (el.tagName === "SELECT") {
+    el.ezyWanted = text;
+    el.ezyOptions ??= new MutationObserver(() => (el.value = el.ezyWanted));
+    el.ezyOptions.observe(el, { childList: true, subtree: true });
+  }
 }
 // Text that is empty or only spaces.
 const blank = (value) => typeof value === "string" && value.trim() === "";
@@ -158,14 +291,19 @@ function drop(part) {
 }
 function when(owner, names, anchor, test, make) {
   let part = null;
+  let shown;
   owner.push(() => part && undo(part));
   watch(owner, names, () => {
-    if (test() && !part) {
-      part = block(make);
-      anchor.before(part.content);
-    } else if (!test() && part) {
+    const now = test();
+    // A different truthy answer, such as another `:id`, starts the part afresh.
+    if (part && now !== shown) {
       drop(part);
       part = null;
+    }
+    if (now && !part) {
+      shown = now;
+      part = block(make);
+      anchor.before(part.content);
     }
   });
 }
@@ -232,6 +370,8 @@ struct Output {
     keyframes: HashMap<String, String>,
     pages: Vec<String>,
     next_id: usize,
+    /// Inside `<svg>`.
+    in_svg: bool,
 }
 
 pub fn javascript(app: &App, kinds: Kinds) -> String {
@@ -243,6 +383,7 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
         keyframes: app.keyframes.iter().map(|k| (k.name.clone(), frames(k))).collect(),
         pages: app.pages.clone(),
         next_id: 0,
+        in_svg: false,
     };
     out.js += RUNTIME;
     if let Some(title) = &app.title {
@@ -251,11 +392,20 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
     for state in &app.states {
         let (name, start) = (&state.name, expr(&state.value));
         if name == ROUTE {
-            let pages: Vec<String> = app.pages.iter().map(|p| string(p)).collect();
+            // Fixed addresses are tried before ones with a `:name`.
+            let mut sorted: Vec<&String> = app.pages.iter().collect();
+            sorted.sort_by_key(|page| params(page).count());
+            let pages: Vec<String> = sorted.iter().map(|p| string(p)).collect();
             out.js += &format!(
-                "const pages = [{}];\n// `#/about` is the page at `/about`. Other `#` links jump within a page.\nconst address = (now) => {{\n  const path = location.hash.slice(1);\n  if (path && !path.startsWith(\"/\")) return now;\n  return pages.includes(path) ? path : \"/\";\n}};\nlet s_{name} = address(\"/\");\n",
-                pages.join(", ")
+                "const pages = [{}];\n// `#/about` is the page at `/about`. Other `#` links jump within a page.\n// Gives the page and what each `:name` in its address stands for.\nconst address = (now) => {{\n  const path = location.hash.slice(1);\n  if (path && !path.startsWith(\"/\")) return [now, {{}}];\n  const given = (path || \"/\").split(\"/\");\n  for (const page of pages) {{\n    const wanted = page.split(\"/\");\n    if (wanted.length !== given.length || !wanted.every((w, i) => (w.startsWith(\":\") ? given[i] !== \"\" : w === given[i]))) continue;\n    const values = {{}};\n    wanted.forEach((w, i) => w.startsWith(\":\") && (values[w.slice(1)] = readable(given[i])));\n    return [page, values];\n  }}\n  return [\"/\", {{}}];\n}};\nlet s_{name} = \"/\";\n{{\n  const [page, values] = address(s_{name});\n  s_{name} = page;\n{}}}\n",
+                pages.join(", "),
+                route_params(app).iter().map(|p| format!("  if ({} in values) s_{p} = values[{}];\n", string(p), string(p))).collect::<String>()
             );
+            continue;
+        }
+        // Worked out below, once there is something to watch with.
+        if state.computed {
+            out.js += &format!("let s_{name};\n");
             continue;
         }
         let Some((list, item)) = kinds.saved.get(name) else {
@@ -279,24 +429,46 @@ pub fn javascript(app: &App, kinds: Kinds) -> String {
         out.js += &format!("const scripts = {{ {} }};\n", files.join(", "));
     }
     out.js += "const root = [];\nconst page = document.createDocumentFragment();\n";
+    // Before the page, so that each is up to date when something shows it.
+    for state in app.states.iter().filter(|s| s.computed) {
+        out.js += &format!(
+            "watch(root, {}, () => {{ s_{} = {}; changed({}); }});\n",
+            out.reads(&state.value),
+            state.name,
+            expr(&state.value),
+            string(&state.name)
+        );
+    }
     let place = Place { parent: "page".into(), owner: "root".into(), wait_ms: 0, wait_js: None, stagger_ms: 0 };
     for node in &app.view {
         out.node(node, &place);
     }
-    out.js += "document.body.append(page);\nflush();\n";
+    out.js += "document.body.replaceChildren(page);\nflush();\n";
     if !app.pages.is_empty() {
+        out.js += "document.documentElement.removeAttribute(\"data-ezy-away\");\n";
+    }
+    if !app.pages.is_empty() {
+        let update: String = route_params(app)
+            .iter()
+            .map(|p| {
+                let key = string(p);
+                format!("  if ({key} in values && values[{key}] !== s_{p}) {{ s_{p} = values[{key}]; redo.push({key}); }}\n")
+            })
+            .collect();
         out.js += &format!(
-            "addEventListener(\"hashchange\", () => {{\n  const next = address(s_{ROUTE});\n  if (next === s_{ROUTE}) return;\n  s_{ROUTE} = next;\n  reflow(() => changed({}));\n  flush();\n  scrollTo(0, 0);\n}});\n",
+            "addEventListener(\"hashchange\", () => {{\n  const [page, values] = address(s_{ROUTE});\n  const redo = [];\n{update}  if (page !== s_{ROUTE}) {{ s_{ROUTE} = page; redo.unshift({}); }}\n  if (!redo.length) return;\n  reflow(() => redo.forEach(changed));\n  flush();\n  scrollTo(0, 0);\n}});\n",
             string(ROUTE)
         );
     }
     for state in &app.states {
         if let Some(load) = &state.load {
             out.js += &format!(
-                "fill({}, (x) => {}, (items) => {{ s_{name} = items; changed({}); }});\n",
+                "fill({}, (x) => {}, (items) => {{ if (items) s_{name} = items; s_{name}$loading = 0; s_{name}$failed = Number(!items); for (const n of [{}, {}, {}]) changed(n); }});\n",
                 string(load),
                 fits(state.of.as_ref()),
                 string(&state.name),
+                string(&format!("{}$loading", state.name)),
+                string(&format!("{}$failed", state.name)),
                 name = state.name
             );
         }
@@ -322,9 +494,22 @@ impl Output {
         let mut names = Vec::new();
         names_in(value, &mut names);
         names.retain(|n| self.states.contains(n));
+        // A record's field can change by itself, so reading one watches it too.
+        fields_in(value, &mut names);
         names.dedup();
         let quoted: Vec<String> = names.iter().map(|n| string(n)).collect();
         format!("[{}]", quoted.join(", "))
+    }
+
+    /// The `:name`s of the page that this condition shows.
+    fn page_keys<'a>(&self, condition: &'a Expr) -> Vec<&'a str> {
+        match condition {
+            Expr::Binary(left, Op::Eq, right, _) => match (&**left, &**right) {
+                (Expr::Name(name, _), Expr::Str(path)) if name == ROUTE => params(path).collect(),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
     }
 
     /// An empty marker that a block inserts its content before.
@@ -366,11 +551,17 @@ impl Output {
                     }
                     let anchor = self.anchor(place);
                     let (content, inner) = (self.id(), self.id());
-                    let reads = self.reads(condition);
-                    self.js += &format!(
-                        "when({owner}, {reads}, {anchor}, () => {not}truthy({}), ({content}, {inner}) => {{\n",
-                        expr(condition)
-                    );
+                    let mut reads = self.reads(condition);
+                    let mut test = format!("{not}truthy({})", expr(condition));
+                    // A page at `/users/:id` is built again for each `id`.
+                    let keys = self.page_keys(condition);
+                    if !keys.is_empty() {
+                        let values: Vec<String> = keys.iter().map(|k| format!("s_{k}")).collect();
+                        test = format!("{test} && JSON.stringify([{}])", values.join(", "));
+                        let names: Vec<String> = std::iter::once(ROUTE).chain(keys).map(string).collect();
+                        reads = format!("[{}]", names.join(", "));
+                    }
+                    self.js += &format!("when({owner}, {reads}, {anchor}, () => {test}, ({content}, {inner}) => {{\n");
                     let place = Place { parent: content, owner: inner, ..place.clone() };
                     for node in body {
                         self.node(node, &place);
@@ -400,6 +591,15 @@ impl Output {
 
     /// Keeps an input box and a state showing the same thing.
     fn bind(&mut self, id: &str, element: &Element, target: &str, place: &Place) {
+        if let Some((name, field)) = target.split_once('.') {
+            // The box follows both the field and which record `name` is.
+            let mut reads = vec![name.to_string()];
+            reads.retain(|n| self.states.contains(n));
+            reads.push(format!(".{field}"));
+            let reads: Vec<String> = reads.iter().map(|n| string(n)).collect();
+            self.js += &format!("bindField({}, {id}, [{}], () => s_{name}, {});\n", place.owner, reads.join(", "), string(field));
+            return;
+        }
         let number = self.numbers.contains(target);
         if number && !element.attrs.iter().any(|(name, _)| name == "type") {
             self.js += &format!("{id}.type = \"number\";\n");
@@ -418,13 +618,29 @@ impl Output {
     }
 
     /// The statements for some changes, noting which states they write to.
-    fn changes<'a>(&self, actions: &'a [Action], targets: &mut Vec<&'a str>) -> String {
+    fn changes(&self, actions: &[Action], targets: &mut Vec<String>) -> String {
         let mut code = String::new();
         for action in actions {
             let (target, value) = (&action.target, expr(&action.value));
             if action.op == Assign::If {
                 let body = self.changes(&action.body, targets);
                 code += &format!("if (truthy({value})) {{ {body}}} ");
+                continue;
+            }
+            // A record is edited in place, so it stays the same one in every list.
+            if let Some((name, field)) = target.split_once('.') {
+                let sign = match action.op {
+                    Assign::Add => "+=",
+                    Assign::Sub => "-=",
+                    _ => "=",
+                };
+                code += &format!("s_{name}[{}] {sign} {value}; ", string(field));
+                // `.` is for `saved`, which has to store the record again.
+                for channel in [format!(".{field}"), ".".to_string()] {
+                    if !targets.contains(&channel) {
+                        targets.push(channel);
+                    }
+                }
                 continue;
             }
             // A list is replaced, never edited in place.
@@ -440,8 +656,8 @@ impl Output {
                 Assign::If => unreachable!("handled above"),
             };
             code.push(' ');
-            if !targets.contains(&target.as_str()) {
-                targets.push(target);
+            if !targets.contains(target) {
+                targets.push(target.clone());
             }
         }
         code
@@ -449,9 +665,19 @@ impl Output {
 
     fn element(&mut self, element: &Element, place: &Place) {
         let id = self.id();
-        self.js += &format!("const {id} = document.createElement({});\n", string(&element.tag));
+        // Drawings need their own kind of element.
+        let outer = self.in_svg;
+        self.in_svg |= element.tag == "svg";
+        let create = match self.in_svg {
+            true => "createElementNS(\"http://www.w3.org/2000/svg\", ",
+            false => "createElement(",
+        };
+        self.js += &format!("const {id} = document.{create}{});\n", string(&element.tag));
+        if element.tag == "foreignObject" {
+            self.in_svg = false;
+        }
         for (name, value) in &element.attrs {
-            let to_page = element.tag == "a" && name == "href" && self.pages.contains(value);
+            let to_page = element.tag == "a" && name == "href" && self.pages.iter().any(|page| path_matches(page, value));
             if !to_page {
                 self.js += &format!("{id}.setAttribute({}, {});\n", string(name), string(value));
                 // On an element made by script the attribute alone does not mute, and only muted video may start by itself.
@@ -461,12 +687,21 @@ impl Output {
                 continue;
             }
             // The link to the page being shown is marked, so it can be styled.
+            let mut reads = vec![string(ROUTE)];
+            let test = match self.pages.contains(value) {
+                true => format!("s_{ROUTE} === {}", string(value)),
+                // One of many addresses of a page such as `/users/:id`.
+                false => {
+                    let pattern = self.pages.iter().find(|page| path_matches(page, value)).expect("it matched above");
+                    reads.extend(params(pattern).map(string));
+                    format!("location.hash === encodeURI({})", string(&format!("#{value}")))
+                }
+            };
             self.js += &format!(
-                "{id}.setAttribute(\"href\", {});\nwatch({}, [{}], () => {{ if (s_{ROUTE} === {}) {id}.setAttribute(\"aria-current\", \"page\"); else {id}.removeAttribute(\"aria-current\"); }});\n",
+                "{id}.setAttribute(\"href\", {});\nwatch({}, [{}], () => {{ if ({test}) {id}.setAttribute(\"aria-current\", \"page\"); else {id}.removeAttribute(\"aria-current\"); }});\n",
                 string(&format!("#{value}")),
                 place.owner,
-                string(ROUTE),
-                string(value)
+                reads.join(", ")
             );
         }
 
@@ -495,6 +730,29 @@ impl Output {
             );
         }
 
+        // After the children, so that `value` on a `<select>` finds its option.
+        for (name, value) in &element.live {
+            let mut reads = Vec::new();
+            names_in(value, &mut reads);
+            reads.retain(|n| self.states.contains(n));
+            fields_in(value, &mut reads);
+            // A link to a page also shows whether that page is the current one.
+            let link = name == "href" && !self.pages.is_empty();
+            if link {
+                reads.push(ROUTE.to_string());
+                reads.extend(self.pages.iter().flat_map(|page| params(page)).map(str::to_string));
+            }
+            reads.sort();
+            reads.dedup();
+            let reads: Vec<String> = reads.iter().map(|n| string(n)).collect();
+            let apply = format!("attribute({id}, {}, {}, {})", string(name), expr(value), if link { "pages" } else { "[]" });
+            self.js += &format!("watch({}, [{}], () => {{ {apply}; }});\n", place.owner, reads.join(", "));
+            // A click ticks a box by itself; put it back to what the value says.
+            if name.eq_ignore_ascii_case("checked") {
+                self.js += &format!("{id}.addEventListener(\"change\", () => {apply});\n");
+            }
+        }
+
         if let Some((target, _)) = &element.bind {
             self.bind(&id, element, target, place);
         }
@@ -516,7 +774,12 @@ impl Output {
             // Enter that only confirms an input method's suggestion is not a press.
             let (name, args, guard) = match event.as_str() {
                 "enter" => ("keydown", "e", "if (e.key !== \"Enter\" || e.isComposing) return; "),
-                _ => (event.as_str(), "", ""),
+                "hover" => ("pointerenter", "", ""),
+                "leave" => ("pointerleave", "", ""),
+                "move" => ("pointermove", "e", "const s_pointer = pointerOn(e); "),
+                // Sending a form would otherwise load the page again.
+                "submit" => ("submit", "e", "e.preventDefault(); "),
+                other => (other, "", ""),
             };
             self.js += &format!(
                 "{id}.addEventListener({}, ({args}) => {{ {guard}reflow(() => {{ {code}}}); flush(); }});\n",
@@ -536,6 +799,9 @@ impl Output {
                 string(&step.easing)
             );
         }
+        if let Some(back) = element.drag {
+            self.js += &format!("drag({id}, {back});\n");
+        }
         if let Some(degrees) = element.tilt {
             self.js += &format!("tilt({id}, {degrees});\n");
         }
@@ -554,11 +820,12 @@ impl Output {
                 string(&step.easing)
             );
         }
+        self.in_svg = outer;
     }
 }
 
 /// Redraw only after every change is made.
-fn redraw(targets: &[&str]) -> String {
+fn redraw(targets: &[String]) -> String {
     targets.iter().map(|target| format!("changed({}); ", string(target))).collect()
 }
 
@@ -572,6 +839,14 @@ fn fits(item: Option<&Item>) -> String {
             format!("{test} && typeof x[{}] === \"{kind}\"", string(&f.name))
         }),
     }
+}
+
+/// Each `:name` used in some address, once.
+fn route_params(app: &App) -> Vec<&str> {
+    let mut names: Vec<&str> = app.pages.iter().flat_map(|page| params(page)).collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 fn frames(keyframes: &Keyframes) -> String {
@@ -637,7 +912,7 @@ fn animate(id: &str, animation: &Animation, custom: &HashMap<String, String>, pl
 fn names_in(value: &Expr, names: &mut Vec<String>) {
     match value {
         Expr::Name(name, _) => names.push(name.clone()),
-        Expr::Negate(inner, _) => names_in(inner, names),
+        Expr::Negate(inner, _) | Expr::Not(inner) => names_in(inner, names),
         Expr::Binary(left, _, right, _) => {
             names_in(left, names);
             names_in(right, names);
@@ -645,8 +920,32 @@ fn names_in(value: &Expr, names: &mut Vec<String>) {
         Expr::List(items, _) => items.iter().for_each(|item| names_in(item, names)),
         Expr::Record(fields, _) => fields.iter().for_each(|(_, value)| names_in(value, names)),
         Expr::Field(record, _, _) => names_in(record, names),
-        Expr::Sum(list, _, _) => names_in(list, names),
+        Expr::Sum(list, _, _) | Expr::Count(list, _) => names_in(list, names),
+        Expr::Choose(condition, yes, no, _) => [condition, yes, no].iter().for_each(|part| names_in(part, names)),
         Expr::Number(_) | Expr::Str(_) => {}
+    }
+}
+
+/// The channel, such as `.done`, of each record field an expression reads.
+fn fields_in(value: &Expr, channels: &mut Vec<String>) {
+    match value {
+        Expr::Field(record, field, _) => {
+            channels.push(format!(".{field}"));
+            fields_in(record, channels);
+        }
+        Expr::Sum(list, field, _) => {
+            channels.extend(field.iter().map(|field| format!(".{field}")));
+            fields_in(list, channels);
+        }
+        Expr::Negate(inner, _) | Expr::Not(inner) | Expr::Count(inner, _) => fields_in(inner, channels),
+        Expr::Choose(condition, yes, no, _) => [condition, yes, no].iter().for_each(|part| fields_in(part, channels)),
+        Expr::Binary(left, _, right, _) => {
+            fields_in(left, channels);
+            fields_in(right, channels);
+        }
+        Expr::List(items, _) => items.iter().for_each(|item| fields_in(item, channels)),
+        Expr::Record(fields, _) => fields.iter().for_each(|(_, value)| fields_in(value, channels)),
+        Expr::Number(_) | Expr::Str(_) | Expr::Name(..) => {}
     }
 }
 
@@ -664,6 +963,7 @@ fn expr(value: &Expr) -> String {
         Expr::Str(s) => string(s),
         Expr::Name(name, _) => format!("s_{name}"),
         Expr::Negate(inner, _) => format!("(-{})", expr(inner)),
+        Expr::Not(inner) => format!("Number(!truthy({}))", expr(inner)),
         Expr::Binary(left, op, right, _) => {
             let (left, right) = (expr(left), expr(right));
             let compare = match op {
@@ -671,6 +971,9 @@ fn expr(value: &Expr) -> String {
                 Op::Or => return format!("Number(truthy({left}) || truthy({right}))"),
                 Op::Add => return format!("({left} + {right})"),
                 Op::Sub => return format!("({left} - {right})"),
+                Op::Mul => return format!("({left} * {right})"),
+                Op::Div => return format!("({left} / {right})"),
+                Op::Rem => return format!("({left} % {right})"),
                 Op::Eq => "===",
                 Op::Ne => "!==",
                 Op::Lt => "<",
@@ -692,6 +995,8 @@ fn expr(value: &Expr) -> String {
             None => format!("total({})", expr(list)),
         },
         Expr::Field(record, name, _) => format!("{}[{}]", expr(record), string(name)),
+        Expr::Count(list, _) => format!("{}.length", expr(list)),
+        Expr::Choose(condition, yes, no, _) => format!("(truthy({}) ? {} : {})", expr(condition), expr(yes), expr(no)),
     }
 }
 

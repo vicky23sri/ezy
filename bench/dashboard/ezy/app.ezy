@@ -1,0 +1,23 @@
+load orders = "orders.json" as {customer, total: number, paid: number}
+
+style {
+  body { font: 1rem system-ui; max-width: 30rem; margin: 2rem auto; padding: 0 1rem; }
+  li { display: flex; justify-content: space-between; padding: 0.3rem 0; list-style: none; }
+}
+
+view {
+  <h1>Orders</h1>
+  {#if loading(orders)}
+    <p>Loading</p>
+  {:else if failed(orders)}
+    <p>Could not load orders.</p>
+  {:else}
+    <p>{count(orders)} orders, total {sum(orders.total)}</p>
+    <ul>
+      {#each orders as order}
+        <li><span>{order.customer}: {order.total}</span>
+          <button on:click={order.paid = not order.paid}>{if order.paid: "Paid" else "Unpaid"}</button></li>
+      {/each}
+    </ul>
+  {/if}
+}

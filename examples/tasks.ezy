@@ -1,0 +1,46 @@
+// A small real app: tick, rename, filter, open one task, and drag a note.
+saved tasks = [{id: "1", title: "Buy milk", done: 0}, {id: "2", title: "Call Ann", done: 1}]
+saved next = 3
+state draft = ""
+
+title "Tasks"
+
+style {
+  body { font: 1.05rem system-ui; max-width: 30rem; margin: 2rem auto; padding: 0 1rem; }
+  li { display: flex; gap: 0.6rem; align-items: center; padding: 0.4rem 0; list-style: none; }
+  .done input[type=text] { text-decoration: line-through; opacity: 0.5; }
+  .note { display: inline-block; margin-top: 2rem; padding: 1rem; border-radius: 0.6rem; background: #ffe9a8; }
+}
+
+view {
+  <h1 animate:slide={0.6s spring}>Tasks</h1>
+  <pages />
+}
+
+page "/" {
+  <form on:submit={if draft: tasks += {id: "t" + next, title: draft, done: 0}, next += 1, draft = ""}>
+    <input bind={draft} placeholder="What needs doing?">
+    <button disabled={not draft}>Add</button>
+  </form>
+  <ul animate:stagger={0.08s}>
+    {#each tasks as task}
+      <li class:done={task.done} animate:slide leave:fade={0.2s} animate:move={0.3s}>
+        <input type="checkbox" checked={task.done} on:click={task.done = not task.done}>
+        <input type="text" bind={task.title}>
+        <a href={"/task/" + task.id}>open</a>
+        <button on:click={tasks -= task}>x</button>
+      </li>
+    {/each}
+  </ul>
+  <p>{sum(tasks.done)} finished</p>
+  <div class="note" animate:drag={back}>Drag me, I spring back</div>
+}
+
+page "/task/:id" {
+  <section animate:fade>
+    {#each tasks as task}
+      {#if task.id == id}<h2>{task.title}</h2>{/if}
+    {/each}
+    <a href="/">Back</a>
+  </section>
+}

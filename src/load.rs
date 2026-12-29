@@ -12,6 +12,8 @@ const MAX_FILES: usize = 200;
 pub struct Compiled {
     /// The JavaScript, or a message naming the file, line and column.
     pub result: Result<String, String>,
+    /// The first screen as HTML, when it compiled.
+    pub page: Option<crate::prerender::Prerendered>,
     /// Changes whenever any file that was read changes.
     pub version: u64,
 }
@@ -33,7 +35,11 @@ pub fn compile_file(file: &Path) -> Compiled {
         }
         crate::compile_app(app).map_err(|e| loader.describe(&e))
     });
-    Compiled { result, version: loader.hasher.finish() }
+    let (result, page) = match result {
+        Ok((js, page)) => (Ok(js), Some(page)),
+        Err(message) => (Err(message), None),
+    };
+    Compiled { result, page, version: loader.hasher.finish() }
 }
 
 impl Loader {

@@ -83,6 +83,72 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 
 See `examples/pages.ezy`.
 
+An address can have a part that changes. It becomes a text value to use on that page:
+
+```
+page "/users/:id" {
+  <h1>User {id}</h1>
+}
+```
+
+`<a href="/users/5">` leads there. A fixed address such as `/users/new` wins over `/users/:id`.
+
+`not` and brackets work in conditions: `{#if not (done or hidden)}`. `not` covers one comparison, so `not a == b` means `not (a == b)`.
+
+An attribute can follow a value:
+
+```
+<button disabled={draft == ""}>Add</button>
+<input type="checkbox" checked={task.done} on:click={task.done = not task.done}>
+<img src={photo}>
+<a href={"/users/" + user.id}>{user.name}</a>
+```
+
+`disabled`, `checked`, `hidden` and the like are on while the value counts as true. An address that would run code, such as `javascript:...`, is left out.
+
+### Events, dragging and drawings
+
+`on:click`, `on:dblclick`, `on:hover`, `on:leave`, `on:move`, `on:input`, `on:change`, `on:focus`, `on:blur`, `on:submit` and `on:enter` (the Enter key). Inside `on:move`, `pointer.x` and `pointer.y` say where the pointer is on that element, in pixels, or in the drawing's own units on SVG:
+
+```
+<div on:move={x = pointer.x, y = pointer.y}></div>
+<div animate:drag>Drag me anywhere</div>
+<div animate:drag={back}>I spring back</div>
+
+<svg viewBox="0 0 100 100">
+  <circle cx={x} cy={y} r="8" />
+</svg>
+```
+
+### Springs and ready-made HTML
+
+`animate:scale={0.6s spring}` goes a little past the end and settles.
+
+`ezy build` also writes the first screen into `index.html`, from the starting values, so it can be read before any JavaScript runs. It is not server rendering: saved and loaded data appear once the script runs.
+
+### Loading, failing, counting and choosing
+
+    {#if loading(users)} <p>Loading</p>
+    {:else if failed(users)} <p>Could not load users.</p>
+    {:else} <p>{count(users)} users</p>
+    {/if}
+
+- `loading(name)` is 1 until a `load` list arrives or fails; `failed(name)` is 1 if it did not arrive.
+  Both work at the top of the app, not inside a component.
+- `count(list)` is the number of items.
+- `{if paid: "Paid" else "Unpaid"}` picks a value. Both must be numbers, or both text.
+
+### Arithmetic and computed values
+
+    state price = 4
+    state quantity = 3
+    computed total = price * quantity
+
+- `*`, `/` and `%` (remainder) work on numbers and go before `+` and `-`. Brackets change the order.
+  Dividing by zero shows `Infinity`, as JavaScript does.
+- `computed name = ...` is worked out again when what it uses changes. It gives a number or text, uses
+  only names declared above it, and cannot be changed or bound. It works at the top of the app only.
+
 ### Totals
 
     <p>Total: {sum(expenses.price)}</p>
@@ -116,7 +182,17 @@ See `examples/pages.ezy`.
 
 - A record holds text and numbers. Read a field with `.`, as in `user.name`.
 - Remove one with its item name: `users -= user`.
-- A field cannot be changed on its own.
+
+A field can be changed, in a record state or in the item of a list:
+
+```
+{#each tasks as task}
+  <li class:done={task.done} on:click={task.done = 1 - task.done}>{task.title}</li>
+  <input bind={task.title}>
+{/each}
+```
+
+`=`, `+=` and `-=` work, and `bind` follows the field both ways. The record stays the same one, so a record held by two lists changes in both. After a reload, `saved` lists hold separate copies.
 
 ### Components
 
@@ -236,8 +312,8 @@ For a `use:name={value}` that should follow changes, return `{ update(value) {},
 
 ## Not supported yet
 
-`not`, brackets in conditions, named slots, changing attributes, other events, HTML entities such as `&amp;`,
-and SVG.
+Named slots, HTML entities such as `&amp;`,
+and keyboard events other than Enter.
 
 ## Test
 

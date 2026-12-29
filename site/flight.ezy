@@ -1,0 +1,202 @@
+// The Ezy page as a flight: scrolling moves a camera through 3D space.
+// Every stop has a number (--i); --cam is where the camera is.
+title "Fly through Ezy"
+use "parts/timeline.ezy"
+
+state task = ""
+state tasks = ["Fly to the next stop", "Add your own task"]
+
+style {
+  @import url("https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500;800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap");
+  @property --cam { syntax: "<number>"; inherits: true; initial-value: 0; }
+  :root {
+    --space: #06050f; --text: #f4f2ff; --soft: #a5a0c4; --line: #ffffff24;
+    --blue: #5b8cff; --violet: #a86bff; --pink: #ff6bb5; --amber: #ffb454; --mint: #5ee6a8;
+    --display: Unbounded, system-ui, sans-serif; --body: Geist, system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--space); color: var(--text); font: 1.05rem/1.6 var(--body); overflow-x: clip; }
+  a { color: inherit; text-decoration: none; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+  nav { position: fixed; inset: 0 0 auto; z-index: 10; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding: 1.1rem 4vw; background: linear-gradient(var(--space), transparent); }
+  nav b { font: 800 1.1rem var(--display); }
+  nav div { display: flex; flex-wrap: wrap; gap: 1.4rem; font-size: 0.92rem; color: var(--soft); }
+  nav a:hover { color: var(--text); }
+  nav a[href^="#"] { display: none; }
+
+  h1, h2 { font-family: var(--display); font-weight: 800; letter-spacing: -0.04em; text-wrap: balance; }
+  h1 { font-size: clamp(2.6rem, 7.5vw, 7rem); line-height: 1.02; }
+  h2 { font-size: clamp(1.8rem, 4vw, 3.4rem); line-height: 1.1; margin-bottom: 1.5rem; }
+  .shine { background: linear-gradient(100deg, var(--blue), var(--violet), var(--pink), var(--amber)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .kicker { font: 500 0.8rem var(--mono); color: var(--mint); margin-bottom: 1rem; }
+  .lead { color: var(--soft); font-size: 1.2rem; max-width: 34rem; margin: 1.5rem auto 0; }
+
+  .stop { padding: 6rem 5vw; text-align: center; }
+  .box { width: min(62rem, 100%); margin-inline: auto; }
+  .panel { text-align: left; border: 1px solid var(--line); border-radius: 20px; background: #100e22f0; box-shadow: 0 40px 90px #000a; }
+  .two { display: grid; grid-template-columns: 1.3fr 1fr; overflow: hidden; }
+  pre { font: 0.88rem/1.9 var(--mono); padding: 1.6rem; overflow-x: auto; color: #cfd3ff; }
+  .side { padding: 1.5rem; border-left: 1px solid var(--line); background: #ffffff08; display: grid; align-content: center; gap: 0.6rem; }
+  .gem { width: 6.5rem; height: 6.5rem; justify-self: center; border-radius: 22px; background: linear-gradient(135deg, var(--blue), var(--pink)); box-shadow: 0 0 60px #a86bff99; cursor: pointer; }
+  .side p { text-align: center; font-size: 0.85rem; color: var(--soft); }
+  .app { width: min(30rem, 100%); margin-inline: auto; padding: 1.5rem; }
+  .app input { width: 100%; font: inherit; color: var(--text); background: #ffffff0d; border: 1px solid var(--line); border-radius: 10px; padding: 0.7rem 0.9rem; }
+  .app ul { list-style: none; max-height: 14rem; overflow-y: auto; }
+  .app li { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.6rem; padding: 0.65rem 0.9rem; border-radius: 10px; background: #ffffff0d; }
+  .app button { font: inherit; border: 0; background: none; color: var(--pink); cursor: pointer; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; }
+  .three div { padding: 1.8rem; }
+  .three b { display: block; font: 500 1.4rem var(--display); margin-bottom: 0.6rem; }
+  .three p { color: var(--soft); font-size: 0.95rem; }
+  .three i { display: inline-block; margin-top: 1.2rem; font: 500 0.75rem var(--mono); font-style: normal; color: var(--mint); }
+  .road { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.8rem; text-align: left; }
+  .road li { padding: 1.2rem 1rem; border-top: 3px solid var(--line); color: var(--soft); font-size: 0.9rem; }
+  .road b { display: block; color: var(--text); font: 500 1rem var(--display); margin-bottom: 0.4rem; }
+  .road .done { border-color: var(--mint); }
+  .road .now { border-color: var(--amber); background: linear-gradient(#ffb45426, transparent); }
+  .road .now b { color: var(--amber); }
+  .track { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 1.2rem; max-height: 58vh; overflow-y: auto; text-align: left; }
+  .day { padding: 1.5rem; border: 1px solid var(--line); border-radius: 18px; background: #100e22f0; }
+  .key { display: none; }
+  .daynum { font: 800 1.8rem var(--display); margin-right: 0.8rem; }
+  .date { font: 0.8rem var(--mono); color: var(--mint); }
+  .daybody h3 { font-size: 1.05rem; margin-block: 0.6rem; }
+  .daybody ul { list-style: none; }
+  .daybody li { padding: 0.45rem 0; border-top: 1px solid var(--line); color: var(--soft); font-size: 0.92rem; }
+  .cmd { display: inline-block; max-width: 100%; text-align: left; }
+  .btn { display: inline-block; margin-top: 1.5rem; padding: 0.8rem 1.6rem; border-radius: 99px; font-weight: 600; background: var(--text); color: var(--space); }
+  .portal, .hud { display: none; }
+
+  @media (max-width: 60rem) {
+    .two, .three, .road { grid-template-columns: 1fr; }
+    .side { border-left: 0; border-top: 1px solid var(--line); }
+    .stop { padding-block: 4rem; }
+  }
+
+  /* The flight. Without support, on small screens or with reduced motion, the stops simply stack. */
+  @supports (animation-timeline: view()) {
+    @media (min-width: 60rem) and (min-height: 38rem) and (prefers-reduced-motion: no-preference) {
+      .flight { height: 700vh; position: relative; view-timeline-name: --flight; }
+      nav a[href^="#"] { display: inline; }
+      .mark { position: absolute; top: calc(var(--i) * 100vh); height: 1px; }
+      .pin { position: sticky; top: 0; height: 100vh; overflow: hidden; perspective: 900px;
+        animation: fly linear both; animation-timeline: --flight; animation-range: contain 0% contain 100%;
+        background: radial-gradient(60% 55% at 50% 50%, #2a1d6b66, transparent 70%); }
+      .world { position: absolute; inset: 0; transform-style: preserve-3d; }
+      .stop, .portal { position: absolute; inset: 0; --d: calc(var(--cam) - var(--i)); transform: translateZ(calc(var(--d) * 1500px)); }
+      .stop { display: grid; align-content: center; padding-block: 4rem 2rem; opacity: clamp(0, min(1 + var(--d) * 1.05, 1 - var(--d) * 2.4), 1); }
+      .portal { display: block; inset: 4vh 4vw; border: 2px solid var(--c); border-radius: 2.5rem; box-shadow: 0 0 40px var(--c), inset 0 0 40px var(--c);
+        pointer-events: none; opacity: clamp(0, min(0.5 + var(--d) * 0.09, 0.45 - var(--d) * 0.9), 0.5); }
+      .hud { display: block; position: absolute; left: 4vw; right: 4vw; bottom: 1.4rem; height: 3px; background: var(--line); }
+      .hud i { display: block; height: 100%; width: calc(var(--cam) / 6 * 100%); background: linear-gradient(90deg, var(--blue), var(--pink), var(--amber)); }
+    }
+  }
+  @keyframes fly { to { --cam: 6; } }
+}
+
+view {
+  <nav>
+    <b>◆ ezy</b>
+    <div>
+      <a href="#code">Code</a>
+      <a href="#try">Try it</a>
+      <a href="#goal">Goal</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#timeline">Timeline</a>
+      <a href="https://github.com/vicky23sri/ezy">GitHub</a>
+    </div>
+  </nav>
+
+  <div class="flight">
+    <span class="mark" style="--i: 0"></span>
+    <span class="mark" id="code" style="--i: 1"></span>
+    <span class="mark" id="try" style="--i: 2"></span>
+    <span class="mark" id="goal" style="--i: 3"></span>
+    <span class="mark" id="roadmap" style="--i: 4"></span>
+    <span class="mark" id="timeline" style="--i: 5"></span>
+    <span class="mark" id="start" style="--i: 6"></span>
+    <div class="pin">
+      <div class="world">
+        <div class="portal" style="--i: 0.5; --c: #5b8cff"></div>
+        <div class="portal" style="--i: 1.5; --c: #a86bff"></div>
+        <div class="portal" style="--i: 2.5; --c: #ff6bb5"></div>
+        <div class="portal" style="--i: 3.5; --c: #ffb454"></div>
+        <div class="portal" style="--i: 4.5; --c: #5ee6a8"></div>
+        <div class="portal" style="--i: 5.5; --c: #5b8cff"></div>
+
+        <div class="stop" style="--i: 0">
+          <div class="box" animate:stagger={0.12s}>
+            <p class="kicker" animate:fade>A frontend language, early development</p>
+            <h1 animate:scale={0.9s ease-out}>Step inside <span class="shine">the code.</span></h1>
+            <p class="lead" animate:fade>Ezy turns one file into a moving web page. Scroll to fly through it.</p>
+          </div>
+        </div>
+
+        <div class="stop" style="--i: 1">
+          <div class="box">
+            <h2>Motion is <span class="shine">one word</span></h2>
+            <div class="panel two">
+              <pre>{"state tasks = []\n\nview {\n  <div animate:flip={1s click}>\n    Click me\n  </div>\n}"}</pre>
+              <div class="side"><div class="gem" animate:flip={1s click}></div><p>Click the square</p></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stop" style="--i: 2">
+          <div class="box">
+            <h2>This is <span class="shine">running Ezy</span></h2>
+            <div class="panel app">
+              <input bind={task} on:enter={if task: tasks += task, task = ""} placeholder="Add a task and press Enter" aria-label="New task">
+              <ul>
+                {#each tasks as item}
+                  <li animate:slide leave:fade={0.3s} animate:move={0.3s}><span>{item}</span><button on:click={tasks -= item}>Remove</button></li>
+                {/each}
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="stop" style="--i: 3">
+          <div class="box">
+            <h2>Why <span class="shine">another one?</span></h2>
+            <div class="three">
+              <div class="panel"><b>Easy</b><p>No hooks to learn. Change a value and the page updates.</p><i>works for small apps</i></div>
+              <div class="panel"><b>Lively</b><p>Common animation is built in. Springs, drag and SVG are to come.</p><i>partly done</i></div>
+              <div class="panel"><b>Fast</b><p>Plain JavaScript comes out. Speed is not measured, so we claim nothing.</p><i>not measured</i></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stop" style="--i: 4">
+          <div class="box">
+            <h2>We are <span class="shine">at stage 3 of 5</span></h2>
+            <ol class="road">
+              <li class="done"><b>Language</b>Values, events, lists and components.</li>
+              <li class="done"><b>Apps</b>Pages, forms, loading and saving.</li>
+              <li class="now"><b>Animation</b>We are here. Springs, drag and SVG are left.</li>
+              <li><b>Libraries</b>Next: GSAP and other JavaScript.</li>
+              <li><b>Ready</b>Later: guide, editor colours, speed tests.</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="stop" style="--i: 5">
+          <div class="box">
+            <h2>Built <span class="shine">day by day</span></h2>
+            <Timeline />
+          </div>
+        </div>
+
+        <div class="stop" style="--i: 6">
+          <div class="box">
+            <h2>Your <span class="shine">turn</span></h2>
+            <pre class="panel cmd">{"git clone https://github.com/vicky23sri/ezy.git\ncd ezy\ncargo run -- dev site/flight.ezy"}</pre>
+            <div><a class="btn" href="https://github.com/vicky23sri/ezy">View on GitHub</a></div>
+          </div>
+        </div>
+      </div>
+      <div class="hud"><i></i></div>
+    </div>
+  </div>
+}

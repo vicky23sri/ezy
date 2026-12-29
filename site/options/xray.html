@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ezy: X-ray idea</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Geist+Mono:wght@400;600&family=Albert+Sans:wght@400;600&display=swap">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { height: 100vh; min-height: 620px; overflow: hidden; background: #0e1026; color: #f5f1e9; font-family: "Albert Sans", sans-serif; cursor: crosshair; touch-action: none; user-select: none; }
+  .layer { position: absolute; inset: 0; overflow: hidden; }
+  #real { background: radial-gradient(60% 70% at 78% 30%, #4a2f9a66, transparent 70%), radial-gradient(45% 55% at 95% 95%, #a2503455, transparent 70%), radial-gradient(40% 50% at 45% 0%, #11667744, transparent 70%), #0e1026; }
+  #under { background: repeating-linear-gradient(0deg, #7ef0d00d 0 1px, transparent 1px 32px), repeating-linear-gradient(90deg, #7ef0d00d 0 1px, transparent 1px 32px), #06111c; clip-path: circle(0 at 50% 50%); }
+  canvas { position: absolute; inset: 0; }
+  .spot { position: absolute; }
+  nav { position: absolute; left: 7vw; right: 7vw; top: 4vh; display: flex; justify-content: space-between; font: 1.5rem Marcellus; letter-spacing: 0.3em; }
+  nav small { font: 0.75rem "Albert Sans"; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.6; }
+
+  /* Where each thing stands: the same place in both layers. */
+  .title { left: 7vw; top: 27vh; width: 48vw; }
+  .main { left: 60vw; top: 18vh; width: 19vw; height: 52vh; }
+  .list { left: 81vw; top: 14vh; width: 16vw; height: 32vh; }
+  .chart { left: 79.5vw; top: 52vh; width: 18vw; height: 32vh; }
+  .tilt { left: 52vw; top: 73vh; width: 18vw; height: 22vh; }
+  .gem { left: 48.5vw; top: 10vh; width: 10vw; height: 16vh; }
+
+  h1 { font: 400 clamp(2.6rem, 5.6vw, 6.5rem)/1.12 Marcellus; }
+  h1 span { display: block; animation: rise 1.1s ease-out both; }
+  h1 span + span { animation-delay: 0.25s; }
+  .title p { font: 1.35rem/1.6 Marcellus; margin-top: 1.4rem; max-width: 30rem; }
+  .card { width: 100%; height: 100%; border-radius: 24px; padding: 1.5rem; border: 1px solid #ffffff33; box-shadow: 0 40px 70px -30px #000; overflow: hidden; }
+  .card small { font-size: 0.7rem; letter-spacing: 0.22em; text-transform: uppercase; opacity: 0.65; }
+  .main .card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; color: #0e1026; background: linear-gradient(155deg, #fffaf2, #f1ddc9 55%, #d9a47c); }
+  .main .card b { font: 400 3.4rem Marcellus; }
+  .main strong { font: 400 clamp(4rem, 8vw, 8rem)/1 Marcellus; color: #8a4466; }
+  .main button { font: 1rem "Albert Sans"; color: #fff; background: #0e1026; border: 0; border-radius: 99px; padding: 0.9rem 2rem; cursor: pointer; }
+  .list .card { background: linear-gradient(150deg, #6a4fd8, #2c2a78); }
+  .row { display: flex; gap: 0.8rem; align-items: center; margin-top: 7%; padding: 0.7rem; border-radius: 12px; background: #ffffff1c; }
+  .row i { width: 1.3rem; height: 1.3rem; border-radius: 7px; }
+  .row u { height: 0.5rem; border-radius: 9px; background: #ffffffb0; }
+  .chart .card { background: linear-gradient(150deg, #137d8c, #0d3553); }
+  .bars { display: flex; align-items: flex-end; gap: 0.8rem; height: 75%; margin-top: 0.8rem; }
+  .bars i { flex: 1; border-radius: 8px 8px 2px 2px; background: linear-gradient(#b9fff0, #2fb8ac44); transform-origin: bottom; }
+  .tilt .card { background: linear-gradient(135deg, #ff9f7a, #d2507f 60%, #7a3f9c); transition: transform 0.15s; }
+  .tilt p { font: 1.6rem Marcellus; margin-top: 1rem; }
+  .gem .stone { width: 70%; margin: auto; height: 100%; clip-path: polygon(50% 0, 100% 36%, 50% 100%, 0 36%); background: conic-gradient(from 20deg, #ff9f7a, #d2507f, #b9a2ff, #7ef0d0, #f0c9a4, #ff9f7a); animation: turn 5s linear infinite; }
+
+  .enter-flip .card { animation: flip 0.9s ease-out; }
+  .enter-stagger .row { animation: slide 0.6s ease-out both; }
+  .enter-stagger .row:nth-of-type(2) { animation-delay: 0.15s; }
+  .enter-stagger .row:nth-of-type(3) { animation-delay: 0.3s; }
+  .enter-grow .bars i { animation: grow 0.8s ease-out both; }
+  .enter-slide h1 span { animation-name: rise2; }
+
+  .code { width: 100%; height: 100%; border: 1px dashed #7ef0d066; border-radius: 16px; padding: 1rem; font: clamp(0.75rem, 1.05vw, 1.05rem)/1.9 "Geist Mono", monospace; color: #b8cfd6; white-space: pre-wrap; overflow: hidden; background: #06111c; }
+  .title .code { font-size: clamp(0.9rem, 1.5vw, 1.6rem); padding: 1.4rem; }
+  .gem .code { padding: 0.6rem; }
+  .code b { color: #7ef0d0; font-weight: 600; } .code i { color: #9fb4ff; font-style: normal; }
+  #ring { position: absolute; border-radius: 50%; border: 2px solid #f0c9a4; box-shadow: 0 0 50px #d29a6ecc, inset 0 0 40px #d29a6e66; pointer-events: none; translate: -50% -50%; }
+  #hint { position: absolute; left: 7vw; bottom: 5vh; font-size: 0.8rem; letter-spacing: 0.16em; text-transform: uppercase; color: #f0c9a4; pointer-events: none; }
+
+  @keyframes rise { from { opacity: 0; translate: 0 40px; } }
+  @keyframes rise2 { from { opacity: 0; translate: 0 40px; } }
+  @keyframes flip { from { transform: perspective(900px) rotateY(-180deg); } }
+  @keyframes slide { from { opacity: 0; translate: 60px 0; } }
+  @keyframes grow { from { scale: 1 0; } }
+  @keyframes turn { to { transform: rotateY(360deg); } }
+
+  @media (max-width: 800px) {
+    nav small { display: none; }
+    .title { top: 12vh; width: 86vw; }
+    .title p { font-size: 1.05rem; margin-top: 0.8rem; }
+    .main { left: 7vw; top: 47vh; width: 40vw; height: 30vh; }
+    .list { left: 51vw; top: 45vh; width: 42vw; height: 23vh; }
+    .chart { left: 49vw; top: 70vh; width: 44vw; height: 19vh; }
+    .tilt { left: 7vw; top: 79vh; width: 39vw; height: 13vh; }
+    .gem { left: 78vw; top: 36vh; width: 14vw; height: 8vh; }
+    .card { padding: 0.8rem; } .main .card b { font-size: 1.8rem; } .tilt p { font-size: 1rem; margin-top: 0.3rem; }
+    .code { font-size: 0.62rem; padding: 0.6rem; } .title .code { font-size: 0.8rem; }
+    #hint { bottom: 1.5vh; font-size: 0.65rem; }
+  }
+</style>
+<body>
+<div class="layer" id="real">
+  <canvas></canvas>
+  <nav>EZY <small>A frontend language</small></nav>
+  <div class="spot title" data-play="slide"><h1><span>Write it simply.</span><span>Watch it move.</span></h1><p>Move over anything to see the code that made it.</p></div>
+  <div class="spot gem"><div class="stone"></div></div>
+  <div class="spot main" data-play="flip"><div class="card"><b>Hello</b><strong id="count">0</strong><button>Add one</button></div></div>
+  <div class="spot list" data-play="stagger"><div class="card"><small>Tasks</small><div class="row"><i style="background:#ffb38a"></i><u style="width:65%"></u></div><div class="row"><i style="background:#7ef0d0"></i><u style="width:48%"></u></div><div class="row"><i style="background:#b9a2ff"></i><u style="width:72%"></u></div></div></div>
+  <div class="spot tilt"><div class="card"><small>Tilt me</small><p>Depth, in one word</p></div></div>
+  <div class="spot chart" data-play="grow"><div class="card"><small>This week</small><div class="bars"><i style="height:36%"></i><i style="height:60%"></i><i style="height:46%"></i><i style="height:82%"></i><i style="height:70%"></i><i style="height:100%"></i></div></div></div>
+</div>
+<div class="layer" id="under">
+  <nav>EZY <small>The same page, in Ezy</small></nav>
+  <div class="spot title"><pre class="code"><i>&lt;h1</i> <b>animate:slide={1.1s ease-out}</b><i>&gt;</i>
+  Write it simply.<i>&lt;br&gt;</i>
+  Watch it move.
+<i>&lt;/h1&gt;</i></pre></div>
+  <div class="spot gem"><pre class="code"><i>&lt;b</i>
+<b>animate:rotate</b><i>&gt;</i></pre></div>
+  <div class="spot main"><pre class="code">state count = 0
+
+<i>&lt;div</i> <b>animate:flip</b><i>&gt;</i>
+  <i>&lt;h2&gt;</i>Hello<i>&lt;/h2&gt;</i>
+  <i>&lt;p&gt;</i>{count}<i>&lt;/p&gt;</i>
+  <i>&lt;button</i>
+   <b>on:click={count += 1}</b><i>&gt;</i>
+    Add one
+  <i>&lt;/button&gt;</i>
+<i>&lt;/div&gt;</i></pre></div>
+  <div class="spot list"><pre class="code"><i>&lt;ul</i>
+ <b>animate:stagger={0.15s}</b><i>&gt;</i>
+  <b>{#each tasks as task}</b>
+    <i>&lt;li&gt;</i>{task}<i>&lt;/li&gt;</i>
+  <b>{/each}</b>
+<i>&lt;/ul&gt;</i></pre></div>
+  <div class="spot tilt"><pre class="code"><i>&lt;div</i>
+ <b>animate:tilt={20deg}</b><i>&gt;</i>
+  Depth, in one word
+<i>&lt;/div&gt;</i></pre></div>
+  <div class="spot chart"><pre class="code"><i>&lt;div</i> <b>animate:stagger={0.13s}</b><i>&gt;</i>
+  {#each week as day}
+    <i>&lt;i</i> <b>animate:scale</b><i>&gt;&lt;/i&gt;</i>
+  {/each}
+<i>&lt;/div&gt;</i></pre></div>
+</div>
+<div id="ring"></div>
+<div id="hint">Move to look inside · click to open the whole page</div>
+<script>
+  const $ = q => document.querySelector(q);
+  const under = $("#under"), ring = $("#ring");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let mouse = null, open = false, x = innerWidth * 0.3, y = innerHeight * 0.4, r = 0, over = null, count = 0, down = null;
+  addEventListener("pointermove", e => mouse = [e.clientX, e.clientY]);
+  addEventListener("pointerdown", e => { mouse = down = [e.clientX, e.clientY]; });
+  addEventListener("pointerup", e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+    if (e.target.tagName === "BUTTON") { $("#count").textContent = ++count; return; }
+    open = !open;
+    if (!open) document.querySelectorAll("#real [data-play]").forEach(replay);
+  });
+  function replay(spot) { const name = "enter-" + spot.dataset.play; spot.classList.remove(name); void spot.offsetWidth; spot.classList.add(name); }
+
+  // Light particles that step aside for the mouse.
+  const canvas = $("canvas"), ctx = canvas.getContext("2d");
+  const dots = Array.from({ length: 420 }, (_, i) => ({ x: Math.random(), y: Math.random(), s: Math.random() ** 3 * 2.6 + 0.5, v: Math.random() * 0.4 + 0.1, c: ["#f0c9a4", "#b9a2ff", "#7ef0d0", "#ffffff"][i % 4], px: 0, py: 0 }));
+
+  function frame(now) {
+    const w = innerWidth, h = document.body.clientHeight;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    ctx.clearRect(0, 0, w, h);
+    // Until the visitor moves, the lens wanders by itself to show what it does.
+    const [tx, ty] = mouse || [w * (0.5 + 0.34 * Math.sin(now / 2600)), h * (0.48 + 0.2 * Math.sin(now / 1700))];
+    x += (tx - x) * 0.16; y += (ty - y) * 0.16;
+    const full = Math.hypot(w, h) * 1.1, size = open ? full : Math.min(190, w * 0.27) + Math.sin(now / 500) * 4;
+    r += (size - r) * (open || r > 300 ? 0.08 : 0.15);
+    under.style.clipPath = `circle(${r}px at ${x}px ${y}px)`;
+    Object.assign(ring.style, { left: x + "px", top: y + "px", width: r * 2 + "px", height: r * 2 + "px", opacity: Math.max(0, 1 - (r - 200) / (full * 0.6)) });
+    for (const d of dots) {
+      const bx = (d.x * w + now * d.v * 0.012) % w, by = d.y * h + Math.sin(now / 1400 + d.x * 20) * 14;
+      const dx = bx - x, dy = by - y, far = Math.hypot(dx, dy) || 1, push = Math.max(0, 1 - far / (r + 110)) * 90;
+      d.px += (dx / far * push - d.px) * 0.1; d.py += (dy / far * push - d.py) * 0.1;
+      ctx.globalAlpha = 0.55; ctx.fillStyle = d.c; ctx.beginPath(); ctx.arc(bx + d.px, by + d.py, d.s, 0, 7); ctx.fill();
+    }
+    // When the lens leaves a thing, it plays its animation again, so code and movement are seen together.
+    const touched = [...document.querySelectorAll("#real [data-play]")].find(el => { const b = el.getBoundingClientRect(); return x > b.left && x < b.right && y > b.top && y < b.bottom; }) || null;
+    if (over && over !== touched && !open) replay(over);
+    over = touched;
+    // The tilt card leans toward the mouse.
+    const card = $(".tilt .card"), b = card.parentElement.getBoundingClientRect();
+    card.style.transform = `perspective(700px) rotateY(${Math.max(-20, Math.min(20, (x - b.left - b.width / 2) / 14))}deg) rotateX(${Math.max(-20, Math.min(20, (b.top + b.height / 2 - y) / 14))}deg)`;
+    if (!still) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>

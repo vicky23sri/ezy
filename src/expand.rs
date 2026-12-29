@@ -73,11 +73,13 @@ impl<'a> Expander<'a> {
             && element.bind.is_none()
             && element.classes.is_empty()
             && element.actions.is_empty()
+            && element.live.is_empty()
             && element.children.is_empty()
             && element.animations.is_empty()
             && element.leave.is_none()
             && element.glide.is_none()
             && element.tilt.is_none()
+            && element.drag.is_none()
             && element.stagger_ms == 0;
         if !plain {
             return Err(Error::new(element.pos, "write it as just `<slot />`"));
@@ -116,7 +118,12 @@ impl<'a> Expander<'a> {
             Node::Element(element) => {
                 let mut events = Vec::new();
                 for (event, list) in &element.events {
-                    events.push((event.clone(), actions(list, scope)?));
+                    // `pointer` is given by `on:move`, inside a component too.
+                    let mut inner = scope.cloned();
+                    if let (Some(inner), "move") = (&mut inner, event.as_str()) {
+                        inner.names.entry("pointer".into()).or_insert_with(|| Expr::Name("pointer".into(), element.pos));
+                    }
+                    events.push((event.clone(), actions(list, inner.as_ref())?));
                 }
                 let bind = match &element.bind {
                     Some((name, pos)) => Some((writable(name, *pos, scope)?, *pos)),
@@ -134,7 +141,12 @@ impl<'a> Expander<'a> {
                     };
                     uses.push((name.clone(), value, *pos));
                 }
+                let mut live = Vec::new();
+                for (name, value) in &element.live {
+                    live.push((name.clone(), expr(value, scope)?));
+                }
                 Node::Element(Element {
+                    live,
                     actions: uses,
                     classes,
                     tag: element.tag.clone(),
@@ -146,6 +158,7 @@ impl<'a> Expander<'a> {
                     leave: element.leave.clone(),
                     glide: element.glide.clone(),
                     tilt: element.tilt,
+                    drag: element.drag,
                     stagger_ms: element.stagger_ms,
                     children: self.nodes(&element.children, scope)?,
                     pos: element.pos,
@@ -203,7 +216,7 @@ impl<'a> Expander<'a> {
             if scope.names.insert(state.name.clone(), Expr::Name(renamed.clone(), state.pos)).is_some() {
                 return Err(Error::new(state.pos, format!("`{}` is declared twice", state.name)));
             }
-            states.push(State { saved: false, load: None, of: state.of.clone(), name: renamed, value, pos: state.pos });
+            states.push(State { computed: false, saved: false, load: None, of: state.of.clone(), name: renamed, value, pos: state.pos });
         }
 
         self.inside.push(component.name.as_str());
@@ -236,6 +249,7 @@ fn expr(value: &Expr, scope: Option<&Scope>) -> Result<Expr, Error> {
         Expr::Number(_) | Expr::Str(_) => value.clone(),
         Expr::Name(name, pos) => inside.names.get(name).cloned().ok_or_else(|| unknown(name, *pos))?,
         Expr::Negate(inner, pos) => Expr::Negate(Box::new(expr(inner, scope)?), *pos),
+        Expr::Not(inner) => Expr::Not(Box::new(expr(inner, scope)?)),
         Expr::Binary(left, op, right, pos) => {
             Expr::Binary(Box::new(expr(left, scope)?), *op, Box::new(expr(right, scope)?), *pos)
         }
@@ -245,6 +259,13 @@ fn expr(value: &Expr, scope: Option<&Scope>) -> Result<Expr, Error> {
             Expr::Record(fields, *pos)
         }
         Expr::Sum(list, field, pos) => Expr::Sum(Box::new(expr(list, scope)?), field.clone(), *pos),
+        Expr::Count(list, pos) => Expr::Count(Box::new(expr(list, scope)?), *pos),
+        Expr::Choose(condition, yes, no, pos) => Expr::Choose(
+            Box::new(expr(condition, scope)?),
+            Box::new(expr(yes, scope)?),
+            Box::new(expr(no, scope)?),
+            *pos,
+        ),
         Expr::Field(record, name, pos) => Expr::Field(Box::new(expr(record, scope)?), name.clone(), *pos),
     })
 }
@@ -252,8 +273,9 @@ fn expr(value: &Expr, scope: Option<&Scope>) -> Result<Expr, Error> {
 /// The name of the state that a change or `bind` writes to.
 fn writable(name: &str, pos: Pos, scope: Option<&Scope>) -> Result<String, Error> {
     let Some(scope) = scope else { return Ok(name.to_string()) };
+    let (name, field) = name.split_at(name.find('.').unwrap_or(name.len()));
     match scope.names.get(name) {
-        Some(Expr::Name(renamed, _)) if *renamed == format!("{name}${}", scope.suffix) => Ok(renamed.clone()),
+        Some(Expr::Name(renamed, _)) if *renamed == format!("{name}${}", scope.suffix) => Ok(format!("{renamed}{field}")),
         Some(_) => Err(Error::new(pos, format!("`{name}` is an input, so it cannot be changed here; use `emit`"))),
         None => Err(unknown(name, pos)),
     }

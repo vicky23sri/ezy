@@ -1,0 +1,18 @@
+state open = 1
+
+style {
+  body { font: 1rem system-ui; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  .cards { display: flex; gap: 1rem; flex-wrap: wrap; }
+  .card { flex: 1; padding: 1rem; border: 1px solid #ddd; border-radius: 8px; }
+}
+
+view {
+  <h1 animate:slide={0.6s}>Ship faster</h1>
+  <div class="cards" animate:stagger={0.1s}>
+    <div class="card" animate:fade>Fast</div>
+    <div class="card" animate:fade>Small</div>
+    <div class="card" animate:fade>Simple</div>
+  </div>
+  <button on:click={open = 1 - open}>Details</button>
+  {#if open} <p animate:fade leave:fade={0.3s}>Here are the details.</p> {/if}
+}

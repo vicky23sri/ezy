@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Geist+Mono&family=Albert+Sans:wght@400;600&display=block">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0e1026; }
+  body { font-family: "Albert Sans", sans-serif; color: #f5f1e9; }
+  canvas, #stage { position: absolute; left: 0; top: 0; }
+  #stage { width: 1920px; height: 1080px; perspective: 1500px; perspective-origin: 1470px 540px; }
+  #world { position: absolute; left: 1440px; top: 545px; transform-style: preserve-3d; }
+  .card { position: absolute; box-sizing: border-box; border-radius: 30px; padding: 32px; border: 1.5px solid #ffffff38;
+    box-shadow: 0 50px 90px -30px #000000d0, inset 0 1px 0 #ffffff50; backface-visibility: hidden; overflow: hidden; }
+  .card small { font: 600 15px "Albert Sans"; letter-spacing: 0.22em; text-transform: uppercase; opacity: 0.65; }
+  .shine { position: absolute; top: -40%; bottom: -40%; width: 120px; rotate: 18deg; background: linear-gradient(90deg, transparent, #ffffff3d, transparent); }
+  #main { width: 370px; height: 450px; margin: -225px 0 0 -185px; background: linear-gradient(155deg, #fffaf2, #f1ddc9 55%, #d9a47c); color: #0e1026; text-align: center; }
+  #main h1 { font: 400 76px Marcellus; margin: 34px 0 0; }
+  #num { font: 170px/1.15 Marcellus; background: linear-gradient(120deg, #7a3f9c, #c0603c); -webkit-background-clip: text; color: transparent; }
+  #add { margin: 10px auto 0; width: 220px; padding: 20px 0; border-radius: 99px; background: #0e1026; color: #fff; font-size: 23px; }
+  #list { width: 330px; height: 330px; margin: -165px 0 0 -165px; background: linear-gradient(150deg, #6a4fd8f2, #2c2a78f2); }
+  .row { display: flex; align-items: center; gap: 16px; margin-top: 22px; padding: 14px 16px; border-radius: 16px; background: #ffffff1c; }
+  .row i { width: 30px; height: 30px; border-radius: 10px; }
+  .row b { height: 10px; border-radius: 9px; background: #ffffffb0; }
+  #chart { width: 340px; height: 230px; margin: -115px 0 0 -170px; background: linear-gradient(150deg, #137d8cf2, #0d3553f2); }
+  #bars { display: flex; align-items: flex-end; gap: 16px; height: 125px; margin-top: 18px; }
+  #bars i { flex: 1; border-radius: 10px 10px 3px 3px; background: linear-gradient(#b9fff0, #2fb8ac44); }
+  #tilt { width: 270px; height: 180px; margin: -90px 0 0 -135px; background: linear-gradient(135deg, #ff9f7a, #d2507f 60%, #7a3f9c); }
+  #tilt p { font: 34px/1.2 Marcellus; margin: 30px 0 0; }
+  #pill { position: absolute; left: 1490px; top: 140px; translate: -50% 0; white-space: nowrap; padding: 22px 38px; border-radius: 99px; background: #171a3aee;
+    border: 1.5px solid #d29a6e; box-shadow: 0 0 50px #d29a6e66; font: 32px "Geist Mono", monospace; }
+  #pill .t { color: #9fb4ff; } #pill .a { color: #f0c9a4; }
+  .caret { display: inline-block; width: 14px; height: 34px; margin-left: 3px; vertical-align: -6px; background: #f0c9a4; }
+</style>
+<canvas id="back" width="1920" height="1080"></canvas>
+<div id="stage"><div id="world">
+  <div class="card" id="list"><small>Tasks</small></div>
+  <div class="card" id="main"><h1>Hello</h1><div id="num">0</div><div id="add">Add one</div></div>
+  <div class="card" id="chart"><small>This week</small><div id="bars"></div></div>
+  <div class="card" id="tilt"><small>Tilt me</small><p>Depth, in one word</p></div>
+</div></div>
+<canvas id="front" width="1920" height="1080"></canvas>
+<div id="pill"></div>
+<script>
+  // Every picture depends only on the time t, and everything repeats after LENGTH seconds, so the loop is seamless.
+  const LENGTH = 16, TAU = Math.PI * 2;
+  const $ = q => document.querySelector(q);
+  const clamp = x => Math.min(1, Math.max(0, x));
+  const ease = x => x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+  const back = x => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2;
+  const at = (t, a, b) => clamp((t - a) / (b - a));
+  const mix = (a, b, p) => a + (b - a) * p;
+  let seed = 7; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+
+  for (const [c, w] of [["#ffb38a", 170], ["#7ef0d0", 130], ["#b9a2ff", 190]]) $("#list").insertAdjacentHTML("beforeend", `<div class="row"><i style="background:${c}"></i><b style="width:${w}px"></b></div>`);
+  const heights = [46, 74, 58, 100, 86, 124];
+  $("#bars").innerHTML = heights.map(() => "<i></i>").join("");
+  document.querySelectorAll(".card").forEach(c => c.insertAdjacentHTML("beforeend", '<div class="shine"></div>'));
+
+  // Where each card stands, when it is built and when it leaves.
+  const cards = [
+    { el: $("#main"), x: -100, y: -10, z: 40, w: 370, h: 450, from: 1.2, hue: "#f0c9a4" },
+    { el: $("#list"), x: 215, y: -105, z: -130, w: 330, h: 330, from: 3.8, hue: "#b9a2ff" },
+    { el: $("#chart"), x: 195, y: 228, z: 170, w: 340, h: 230, from: 6.2, hue: "#7ef0d0" },
+    { el: $("#tilt"), x: -255, y: 245, z: 130, w: 270, h: 180, from: 8.6, hue: "#ff8fab" },
+  ];
+  const colours = ["#f0c9a4", "#b9a2ff", "#7ef0d0", "#ff8fab", "#ffffff"];
+  // Dots: each circles in a tilted ring, and most are called to the edge of one card while it is built.
+  const dots = Array.from({ length: 1500 }, (_, i) => {
+    const c = i % 5, edge = rand() * 4, u = rand();
+    return { c, u, edge, r: 180 + rand() ** 0.6 * 520, angle: rand() * TAU, turns: 1 + (rand() < 0.3), lift: (rand() - 0.5) * 190, size: 0.8 + rand() ** 3 * 3.6, lag: rand() * 0.5 };
+  });
+  const stars = Array.from({ length: 260 }, () => ({ x: rand() * 1920, y: rand() * 1080, size: rand() * 1.7, phase: rand() * TAU, speed: 1 + Math.floor(rand() * 4) }));
+
+  const lines = [[0.2, "<div", " animate:flip", ">"], [3.2, "<ul", " animate:stagger={0.15s}", ">"], [5.6, "<div", " animate:slide", ">"], [8.0, "<div", " animate:tilt={20deg}", ">"], [10.4, "<b", " animate:rotate", ">"], [12.8, "", "One file. No library.", ""]];
+
+  const glow = (g, x, y, r, colour) => { const f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, colour); f.addColorStop(1, "transparent"); g.fillStyle = f; g.fillRect(x - r, y - r, r * 2, r * 2); };
+
+  window.render = t => {
+    const loop = t / LENGTH * TAU;
+    const b = $("#back").getContext("2d"), f = $("#front").getContext("2d");
+    b.clearRect(0, 0, 1920, 1080); f.clearRect(0, 0, 1920, 1080);
+    b.globalCompositeOperation = "lighter";
+    glow(b, 1500 + Math.sin(loop) * 90, 500, 720, "#4a2f9a88");
+    glow(b, 1800 + Math.cos(loop) * 70, 930, 560, "#a2503466");
+    glow(b, 1080, 140 + Math.sin(loop * 2) * 60, 520, "#11667744");
+    // Ribbons of light flowing behind everything.
+    [["#d29a6e", 640, 150, 1], ["#7b5cf0", 540, 190, 2], ["#22b8b0", 760, 120, 1]].forEach(([colour, y, amp, speed], i) => {
+      for (let k = 0; k < 9; k++) {
+        b.beginPath();
+        for (let x = -40; x <= 1960; x += 32) {
+          const yy = y + Math.sin(x / 330 + loop * speed + i * 2 + k * 0.09) * amp * (0.35 + x / 1920) + Math.sin(x / 170 - loop + i) * 30 + k * 7;
+          x < 0 ? b.moveTo(x, yy) : b.lineTo(x, yy);
+        }
+        const fade = b.createLinearGradient(0, 0, 1920, 0);
+        fade.addColorStop(0, "transparent"); fade.addColorStop(0.45, colour + "0c"); fade.addColorStop(0.8, colour + "55"); fade.addColorStop(1, colour + "11");
+        b.strokeStyle = fade; b.lineWidth = 1.6; b.stroke();
+      }
+    });
+    for (const s of stars) { b.globalAlpha = 0.15 + 0.5 * (0.5 + 0.5 * Math.sin(loop * s.speed * 3 + s.phase)); b.fillStyle = "#fff"; b.beginPath(); b.arc(s.x, s.y, s.size, 0, TAU); b.fill(); }
+    b.globalAlpha = 1;
+
+    const leave = ease(at(t, 14.4, 15.6));
+    // The camera swings slowly around the app, and steps back near the end.
+    const turn = -13 + Math.sin(loop) * 13, pull = ease(at(t, 12.4, 14)) * (1 - leave);
+    $("#world").style.transform = `translateZ(${-90 * pull}px) rotateX(${Math.sin(loop * 2) * 3}deg) rotateY(${turn}deg)`;
+
+    cards.forEach((card, i) => {
+      const p = at(t, card.from, card.from + 1.1), shown = p * (1 - leave), e = back(p);
+      const bob = Math.sin(loop * 3 + i * 1.7) * 10;
+      let spin = "", x = card.x, y = card.y + bob, z = card.z;
+      if (i === 0) spin = `rotateY(${mix(-180, 0, ease(p))}deg)`;
+      if (i === 2) y += mix(260, 0, e);
+      if (i === 3) { const w = at(t, 9.6, 12.4); spin = `rotateY(${Math.sin(w * TAU) * 24}deg) rotateX(${Math.sin(w * TAU * 2) * 14}deg)`; }
+      card.el.style.opacity = Math.min(1, shown * 1.8);
+      card.el.style.transform = `translate3d(${x}px, ${y + leave * 60}px, ${z}px) scale(${mix(0.55, 1, e) * (1 - leave * 0.4)}) ${spin}`;
+      card.el.querySelector(".shine").style.left = mix(-200, 640, at((t - card.from - 0.8 + LENGTH) % 5.2, 0, 1.3)) + "px";
+    });
+    document.querySelectorAll(".row").forEach((row, i) => { const p = at(t, 4.4 + i * 0.3, 5.0 + i * 0.3); row.style.opacity = p; row.style.translate = `${mix(90, 0, back(p))}px 0`; });
+    document.querySelectorAll("#bars i").forEach((bar, i) => bar.style.height = Math.max(0, heights[i] * back(at(t, 6.9 + i * 0.13, 7.7 + i * 0.13))) + "px");
+    const clicks = [2.8, 7.4, 11.2, 13.2], done = clicks.filter(c => t >= c).length, since = done ? t - clicks[done - 1] : 9;
+    $("#num").textContent = done;
+    $("#num").style.scale = 1 + 0.22 * Math.max(0, 1 - since / 0.45);
+    $("#add").style.scale = since < 0.16 ? 0.92 : 1;
+
+    // Dots. Far ones are dimmer and go behind the cards, near ones pass in front.
+    for (const d of dots) {
+      const a = d.angle + loop * d.turns;
+      let x = 1460 + Math.cos(a) * d.r, depth = Math.sin(a), y = 570 + depth * d.r * 0.27 + d.lift - Math.cos(a) * d.r * 0.12;
+      const card = cards[d.c];
+      let called = 0;
+      if (card) {
+        const s = card.from - 0.9 + d.lag * 0.8;
+        called = ease(at(t, s, s + 0.8)) * (1 - ease(at(t, card.from + 0.8 + d.lag, card.from + 1.7 + d.lag)));
+        const k = 1500 / (1500 - card.z), side = d.edge | 0, u = d.u - 0.5;
+        const tx = 1440 + (card.x + (side === 0 || side === 2 ? u * card.w : side === 1 ? card.w / 2 : -card.w / 2)) * k;
+        const ty = 545 + (card.y + (side === 1 || side === 3 ? u * card.h : side === 0 ? -card.h / 2 : card.h / 2)) * k;
+        x = mix(x, tx, called); y = mix(y, ty, called);
+      }
+      const near = depth > 0.25 || called > 0.3, g = near ? f : b;
+      const clear = clamp((x - 880) / 260); // Keep the words on the left easy to read.
+      const over = near && called < 0.3 ? 0.3 : 1; // Loose dots in front stay faint, so the cards can be read.
+      g.globalAlpha = clamp((0.35 + 0.4 * depth + called) * clear) * over;
+      g.fillStyle = colours[d.c];
+      g.beginPath(); g.arc(x, y, d.size * (1 + called * 0.5) * (1 + depth * 0.25), 0, TAU); g.fill();
+    }
+    b.globalAlpha = f.globalAlpha = 1;
+
+    // A cut gem, turning in three dimensions.
+    const born = back(at(t, 10.6, 11.6)) * (1 - leave);
+    if (born > 0.01) {
+      const spin = loop * 4, lean = 0.45 + Math.sin(loop * 2) * 0.2, R = 85 * born;
+      const ring = Array.from({ length: 6 }, (_, i) => [Math.cos(i / 6 * TAU), 0, Math.sin(i / 6 * TAU)]);
+      const turnIt = ([x, y, z]) => { const x1 = x * Math.cos(spin) - z * Math.sin(spin), z1 = x * Math.sin(spin) + z * Math.cos(spin); return [x1, y * Math.cos(lean) - z1 * Math.sin(lean), y * Math.sin(lean) + z1 * Math.cos(lean)]; };
+      const faces = ring.flatMap((p, i) => { const q = ring[(i + 1) % 6]; return [[[0, -1.35, 0], p, q, i], [[0, 1.35, 0], p, q, i + 1]]; })
+        .map(([tip, p, q, i]) => ({ points: [tip, p, q].map(turnIt), i })).sort((m, n) => m.points.reduce((s, p) => s + p[2], 0) - n.points.reduce((s, p) => s + p[2], 0));
+      const cx = 1175, cy = 300 + Math.sin(loop * 3) * 14;
+      glow(f, cx, cy, 230 * born, "#d29a6e55");
+      for (const face of faces) {
+        const light = clamp(0.5 + face.points.reduce((s, p) => s + p[2] - p[1] * 0.6 - p[0] * 0.4, 0) / 5);
+        f.beginPath(); face.points.forEach(([x, y], k) => f[k ? "lineTo" : "moveTo"](cx + x * R, cy + y * R)); f.closePath();
+        f.fillStyle = `hsl(${[24, 340, 268, 180, 34, 300][face.i % 6]} 80% ${22 + light * 58}% / 0.88)`; f.fill();
+        f.strokeStyle = "#ffffff77"; f.lineWidth = 1.2; f.stroke();
+      }
+    }
+
+    // The pointer visits the button and the tilting card.
+    const show = at(t, 2, 2.5) * (1 - at(t, 14, 14.5));
+    if (show > 0) {
+      const box = (t >= 9.4 && t < 12.6 ? $("#tilt") : $("#add")).getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      f.globalAlpha = show;
+      if (since < 0.6) { f.strokeStyle = "#fff"; f.lineWidth = 3 * (1 - since / 0.6); f.beginPath(); f.arc(x, y, 20 + since * 130, 0, TAU); f.stroke(); }
+      f.save(); f.translate(x, y); f.scale(2.1, 2.1);
+      f.fillStyle = "#fff"; f.strokeStyle = "#0e1026"; f.lineWidth = 1.2;
+      const arrow = new Path2D("M0 0 L0 21 L5.5 16 L9.5 25 L13.5 23.3 L9.6 14.6 L17 14 Z"); f.fill(arrow); f.stroke(arrow); f.restore();
+      f.globalAlpha = 1;
+    }
+
+    let n = 0; while (n < lines.length - 1 && t >= lines[n + 1][0]) n++;
+    const [start, tag, word, end] = lines[n];
+    const typed = Math.max(0, Math.round((t - start) * 30));
+    let left = typed;
+    $("#pill").innerHTML = [["t", tag], ["a", word], ["t", end]].map(([c, s]) => { const part = s.slice(0, left); left = Math.max(0, left - s.length); return `<span class="${c}">${part.replace(/</g, "&lt;")}</span>`; }).join("") + (t * 2 % 1 < 0.6 ? '<span class="caret"></span>' : '<span class="caret" style="opacity:0"></span>');
+    $("#pill").style.opacity = at(t, 0.1, 0.4) * (1 - at(t, 15.2, 15.8));
+  };
+  document.fonts.ready.then(() => render(0));
+</script>
