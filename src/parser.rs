@@ -100,7 +100,7 @@ impl Parser {
                 "use" => {
                     let pos = self.pos();
                     let Token::Str(path) = self.next() else {
-                        return Err(Error::new(pos, "write it as `use \"file.ezy\"`"));
+                        return Err(Error::new(pos, "write it as `use \"file.framly\"`"));
                     };
                     uses.push((path, pos));
                 }
@@ -655,7 +655,7 @@ impl Parser {
         let pos = self.pos();
         let name = self.ident("a name after `animation`")?;
         if RESERVED.contains(&name.as_str()) {
-            return Err(Error::new(pos, format!("`{name}` is already used by ezy; pick another name")));
+            return Err(Error::new(pos, format!("`{name}` is already used by framly; pick another name")));
         }
         self.expect(Token::LBrace, "`{` after the animation name")?;
         let mut frames: Vec<Frame> = Vec::new();

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: ezy build <file.ezy>\n       ezy dev <file.ezy> [port]";
+const USAGE: &str = "usage: framly build <file.framly>\n       framly dev <file.framly> [port]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -29,11 +29,11 @@ fn dev(file: &str, port: &str) -> Result<(), String> {
     if !Path::new(file).is_file() {
         return Err(format!("no such file: {file}"));
     }
-    ezy::dev::serve(file.into(), port).map_err(|e| format!("cannot serve on port {port}: {e}"))
+    framly::dev::serve(file.into(), port).map_err(|e| format!("cannot serve on port {port}: {e}"))
 }
 
 fn build(file: &str) -> Result<(), String> {
-    let compiled = ezy::load::compile_file(Path::new(file));
+    let compiled = framly::load::compile_file(Path::new(file));
     let js = compiled.result?;
     let dist = Path::new("dist");
     let write = |name: &str, text: &str| {
@@ -47,8 +47,8 @@ fn build(file: &str) -> Result<(), String> {
     }
     write("app.js", &js)?;
     let html = match &compiled.page {
-        Some(page) => ezy::prerendered_html(&js, page),
-        None => ezy::index_html(&js),
+        Some(page) => framly::prerendered_html(&js, page),
+        None => framly::index_html(&js),
     };
     write("index.html", &html)
 }

@@ -1,4 +1,4 @@
-// Records from examples/public/users.json. Run it with `ezy dev`.
+// Records from examples/public/users.json. Run it with `framly dev`.
 load users = "users.json" as {name, email}
 state name = ""
 state email = ""

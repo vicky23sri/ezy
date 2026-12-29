@@ -1,7 +1,7 @@
 // Components kept in their own files.
-use "parts/card.ezy"
-use "parts/counter.ezy"
-use "parts/item.ezy"
+use "parts/card.framly"
+use "parts/counter.framly"
+use "parts/item.framly"
 
 state items = ["Milk", "Bread"]
 

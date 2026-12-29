@@ -1,6 +1,6 @@
 //! Replaces each `<Component />` with a copy of its body, so the checker and
 //! code generator only ever see plain tags. Names bound inside a component get
-//! a `$number` suffix, which Ezy source cannot write, so they never clash.
+//! a `$number` suffix, which Framly source cannot write, so they never clash.
 
 use std::collections::HashMap;
 use std::rc::Rc;

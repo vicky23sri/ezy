@@ -1,4 +1,4 @@
-// Your own JavaScript. Ezy hands each `use:name` element to the function with that name.
+// Your own JavaScript. Framly hands each `use:name` element to the function with that name.
 import gsap from "https://cdn.jsdelivr.net/npm/gsap@3.13.0/+esm";
 
 // GSAP: the box floats up and down until it leaves the page.

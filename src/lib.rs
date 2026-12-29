@@ -14,7 +14,7 @@ pub const INDEX_HTML: &str = "<!DOCTYPE html>
 <head>
 <meta charset=\"utf-8\">
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
-<title>Ezy app</title>
+<title>Framly app</title>
 <script src=\"app.js\" defer></script>
 </head>
 <body></body>
@@ -30,26 +30,26 @@ pub fn index_html(js: &str) -> String {
     }
 }
 
-/// The same page with the first screen already written in it, for `ezy build`.
+/// The same page with the first screen already written in it, for `framly build`.
 pub fn prerendered_html(js: &str, page: &prerender::Prerendered) -> String {
     let mut title = String::new();
-    prerender::escape(page.title.as_deref().unwrap_or("Ezy app"), &mut title);
+    prerender::escape(page.title.as_deref().unwrap_or("Framly app"), &mut title);
     // Without scripting nothing is hidden. `</` would end the tag early.
     // And if the script never runs, what waits for it shows after a moment.
-    let waiting = "@media (scripting: enabled) { [data-ezy-wait] { opacity: 0; animation: ezy-show 0s 3s forwards } [data-ezy-away] body { visibility: hidden; animation: ezy-show 0s 3s forwards } } @keyframes ezy-show { to { opacity: 1; visibility: visible } }";
+    let waiting = "@media (scripting: enabled) { [data-framly-wait] { opacity: 0; animation: framly-show 0s 3s forwards } [data-framly-away] body { visibility: hidden; animation: framly-show 0s 3s forwards } } @keyframes framly-show { to { opacity: 1; visibility: visible } }";
     // What is written is the start page, so another page's address does not show it first.
     let away = match page.pages {
-        true => "<script>if (location.hash.startsWith('#/') && location.hash !== '#/') document.documentElement.setAttribute('data-ezy-away', '')</script>\n",
+        true => "<script>if (location.hash.startsWith('#/') && location.hash !== '#/') document.documentElement.setAttribute('data-framly-away', '')</script>\n",
         false => "",
     };
     let styles = format!("{away}<style>{waiting}{}</style>\n</head>", page.styles.replace("</", "<\\/"));
     index_html(js)
-        .replacen("<title>Ezy app</title>", &format!("<title>{title}</title>"), 1)
+        .replacen("<title>Framly app</title>", &format!("<title>{title}</title>"), 1)
         .replacen("</head>", &styles, 1)
         .replacen("<body></body>", &format!("<body>{}</body>", page.body), 1)
 }
 
-/// Turns `.ezy` source into JavaScript. For files that `use` others, see `load`.
+/// Turns `.framly` source into JavaScript. For files that `use` others, see `load`.
 pub fn compile(source: &str) -> Result<String, error::Error> {
     let app = parser::parse(lexer::lex(source)?)?;
     let pos = error::Pos { line: 1, col: 1, file: 0 };

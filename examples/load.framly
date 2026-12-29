@@ -1,4 +1,4 @@
-// A list fetched from examples/public/fruits.json. Run it with `ezy dev`.
+// A list fetched from examples/public/fruits.json. Run it with `framly dev`.
 load fruits = "fruits.json"
 
 view {

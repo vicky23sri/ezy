@@ -1,15 +1,15 @@
-# Ezy
+# Framly
 
-A small frontend language with a compiler written in Rust. "Ezy" is a temporary name.
+A small frontend language with a compiler written in Rust.
 
 ## Run the example
 
-    cargo run -- dev examples/counter.ezy
+    cargo run -- dev examples/counter.framly
 
 Open http://127.0.0.1:3000. Saving the file reloads the page, and mistakes are shown on it.
 Add a port number at the end if 3000 is busy. To write the files to `dist/` instead:
 
-    cargo run -- build examples/counter.ezy
+    cargo run -- build examples/counter.framly
 
 ## The language
 
@@ -30,7 +30,7 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - `slide`, `scale`, `rotate` and `flip` do nothing on inline tags such as `<span>`.
 - `animate:tilt` leans a box in 3D under the pointer; `animate:tilt={25deg}` leans further (1 to 45,
   normally 10). It sets the tag's `transform` and `transition`, replacing your own on that tag.
-  See `examples/3d.ezy`.
+  See `examples/3d.framly`.
 
 ### Inputs and several changes
 
@@ -54,8 +54,8 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - The server must answer with a JSON list: of text, of numbers for `as numbers`, or of records for
   `as {name, age: number}`. Each record needs those fields, and may have others.
 - The list is empty until it arrives. If loading fails it stays empty, and the browser console says why.
-- Put your own files in a `public` folder beside the main `.ezy` file. `ezy dev` serves them and
-  `ezy build` copies them into `dist/`. Refresh the page after changing one.
+- Put your own files in a `public` folder beside the main `.framly` file. `framly dev` serves them and
+  `framly build` copies them into `dist/`. Refresh the page after changing one.
 - Loading needs a server, so it does not work when `dist/index.html` is opened as a file.
 - Another website's address works only if that site allows it (CORS).
 
@@ -81,7 +81,7 @@ Add a port number at the end if 3000 is busy. To write the files to `dist/` inst
 - State at the top is kept when you switch. State inside a component on a page starts again.
 - Pages have fixed addresses: there is no `/users/5` yet.
 
-See `examples/pages.ezy`.
+See `examples/pages.framly`.
 
 An address can have a part that changes. It becomes a text value to use on that page:
 
@@ -124,7 +124,7 @@ An attribute can follow a value:
 
 `animate:scale={0.6s spring}` goes a little past the end and settles.
 
-`ezy build` also writes the first screen into `index.html`, from the starting values, so it can be read before any JavaScript runs. It is not server rendering: saved and loaded data appear once the script runs.
+`framly build` also writes the first screen into `index.html`, from the starting values, so it can be read before any JavaScript runs. It is not server rendering: saved and loaded data appear once the script runs.
 
 ### Loading, failing, counting and choosing
 
@@ -168,7 +168,7 @@ An attribute can follow a value:
   each bound input as it was when sent, and does not change one that was typed in since.
 - `loading(name)` is 1 while anything is on its way; `failed(name)` is 1 after a refusal, until the next `send`.
 - `every` repeats and `after` runs once. Times are `ms` or `s`, from 10ms to 600s. They start with the page.
-- `ezy dev` answers every post with an error, so sending needs your own server.
+- `framly dev` answers every post with an error, so sending needs your own server.
 
 ### Totals
 
@@ -241,7 +241,7 @@ A field can be changed, in a record state or in the item of a list:
 - `emit name` runs what the parent wrote in `on:name`.
 - `<slot />` marks where the content between a component's tags goes. That content uses the parent's
   names. A `Card` with `<slot />` in its view is used as `<Card><p>Milk</p></Card>`.
-- To keep one in its own file, write `use "parts/item.ezy"` at the top. The path starts from the file
+- To keep one in its own file, write `use "parts/item.framly"` at the top. The path starts from the file
   that has the `use`. A used file may hold components, styles and animations, but no `state` or `view`.
   Its components, styles and animations are shared with the whole app.
 
@@ -320,7 +320,7 @@ view {
 }
 ```
 
-The file goes in the `public` folder beside your app. It is a normal JavaScript module, so it can `import` libraries such as GSAP or Three.js. Ezy calls the exported function of the same name with the element once it is on the page:
+The file goes in the `public` folder beside your app. It is a normal JavaScript module, so it can `import` libraries such as GSAP or Three.js. Framly calls the exported function of the same name with the element once it is on the page:
 
 ```js
 export function glow(element, value) {
@@ -329,7 +329,7 @@ export function glow(element, value) {
 }
 ```
 
-For a `use:name={value}` that should follow changes, return `{ update(value) {}, destroy() {} }` instead. Ezy does not check your JavaScript: a mistake in the file, or a library that cannot be downloaded, stops the page from starting. See `examples/javascript.ezy`.
+For a `use:name={value}` that should follow changes, return `{ update(value) {}, destroy() {} }` instead. Framly does not check your JavaScript: a mistake in the file, or a library that cannot be downloaded, stops the page from starting. See `examples/javascript.framly`.
 
 ## Not supported yet
 

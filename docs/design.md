@@ -1,19 +1,19 @@
-# Ezy: a small frontend language, compiler written in Rust
+# Framly: a small frontend language, compiler written in Rust
 
-**Goal:** write a `.ezy` file and get a working page, with no hooks or `setState`.
+**Goal:** write a `.framly` file and get a working page, with no hooks or `setState`.
 **First version:** a counter that runs in your browser. Routing and server rendering come later.
-**Location:** `/home/muni/vignesh/ezy` ("Ezy" is a temporary name).
+**Location:** `/home/muni/vignesh/ezy`.
 
 ## System design
-`app.ezy` → lexer → parser → syntax tree → checker → code generator → `app.js` + `index.html`
+`app.framly` → lexer → parser → syntax tree → checker → code generator → `app.js` + `index.html`
 
 - **Lexer:** splits the text into tokens.
 - **Parser:** reads `state`, `view`, tags, `{values}` and `on:click` into a tree.
 - **Checker:** reports unknown names and unclosed tags, with line and column.
 - **Code generator:** writes plain JavaScript that updates only the text that uses a changed value. No virtual DOM.
-- **CLI:** `ezy build app.ezy` writes the output to `dist/`.
+- **CLI:** `framly build app.framly` writes the output to `dist/`.
 
-Folders: `src/` (one file per part), `examples/counter.ezy`, `tests/`, `docs/design.md`.
+Folders: `src/` (one file per part), `examples/counter.framly`, `tests/`, `docs/design.md`.
 
 ## Steps
 1. Check that Rust is installed. If it is missing, ask you before installing it.

@@ -1,7 +1,7 @@
-// The Ezy page as a flight: scrolling moves a camera through 3D space.
+// The Framly page as a flight: scrolling moves a camera through 3D space.
 // Every stop has a number (--i); --cam is where the camera is.
-title "Fly through Ezy"
-use "parts/timeline.ezy"
+title "Fly through Framly"
+use "parts/timeline.framly"
 
 state task = ""
 state tasks = ["Fly to the next stop", "Add your own task"]
@@ -97,7 +97,7 @@ style {
 
 view {
   <nav>
-    <b>◆ ezy</b>
+    <b>◆ framly</b>
     <div>
       <a href="#code">Code</a>
       <a href="#try">Try it</a>
@@ -129,7 +129,7 @@ view {
           <div class="box" animate:stagger={0.12s}>
             <p class="kicker" animate:fade>A frontend language, early development</p>
             <h1 animate:scale={0.9s ease-out}>Step inside <span class="shine">the code.</span></h1>
-            <p class="lead" animate:fade>Ezy turns one file into a moving web page. Scroll to fly through it.</p>
+            <p class="lead" animate:fade>Framly turns one file into a moving web page. Scroll to fly through it.</p>
           </div>
         </div>
 
@@ -145,7 +145,7 @@ view {
 
         <div class="stop" style="--i: 2">
           <div class="box">
-            <h2>This is <span class="shine">running Ezy</span></h2>
+            <h2>This is <span class="shine">running Framly</span></h2>
             <div class="panel app">
               <input bind={task} on:enter={if task: tasks += task, task = ""} placeholder="Add a task and press Enter" aria-label="New task">
               <ul>
@@ -191,7 +191,7 @@ view {
         <div class="stop" style="--i: 6">
           <div class="box">
             <h2>Your <span class="shine">turn</span></h2>
-            <pre class="panel cmd">{"git clone https://github.com/vicky23sri/ezy.git\ncd ezy\ncargo run -- dev site/flight.ezy"}</pre>
+            <pre class="panel cmd">{"git clone https://github.com/vicky23sri/ezy.git\ncd ezy\ncargo run -- dev site/flight.framly"}</pre>
             <div><a class="btn" href="https://github.com/vicky23sri/ezy">View on GitHub</a></div>
           </div>
         </div>

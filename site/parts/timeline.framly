@@ -26,6 +26,7 @@ component Timeline {
         <li>Sending data to a server, and timers</li>
         <li>A comparison with React and Next.js, including where they are ahead</li>
         <li>This site published as an early preview</li>
+        <li>A new name: Ezy is now Framly</li>
       </Day>
       <Day number="3" date="26 December 2026" headline="The things real apps need">
         <li>Change one field of a record, and attributes that follow a value</li>
@@ -39,7 +40,7 @@ component Timeline {
         <li>Pages with links and a working Back button</li>
         <li>3D flip and tilt</li>
         <li>Your own JavaScript, so GSAP and other libraries work</li>
-        <li>This page, written in Ezy, with a short film on the first screen</li>
+        <li>This page, written in Framly, with a short film on the first screen</li>
       </Day>
       <Day number="1" date="23 December 2026" headline="The language exists">
         <li>Compiler in Rust that writes plain JavaScript, with no virtual DOM</li>

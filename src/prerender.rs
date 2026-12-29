@@ -113,7 +113,7 @@ fn tag(element: &Element, app: &App, values: &mut HashMap<String, Value>, out: &
     }
     // Hidden until the script animates it in, so it does not flash first.
     if element.animations.iter().any(|a| a.trigger == Trigger::Load) {
-        attrs.push(("data-ezy-wait".into(), String::new()));
+        attrs.push(("data-framly-wait".into(), String::new()));
     }
     for (name, value) in &attrs {
         out.push(' ');

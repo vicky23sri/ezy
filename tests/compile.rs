@@ -1,4 +1,4 @@
-use ezy::compile;
+use framly::compile;
 
 fn error(source: &str) -> String {
     compile(source).unwrap_err().to_string()
@@ -104,8 +104,8 @@ fn block_and_list_errors() {
 #[test]
 fn leave_and_move() {
     let js = compile("state a = [1] view { {#each a as b} <p leave:fade={0.2s} animate:move={300ms ease-out}>{b}</p> {/each} }").unwrap();
-    assert!(js.contains("ezyLeave = ") && js.contains("direction: \"reverse\""), "{js}");
-    assert!(js.contains("ezyMove = { duration: 300,"), "{js}");
+    assert!(js.contains("framlyLeave = ") && js.contains("direction: \"reverse\""), "{js}");
+    assert!(js.contains("framlyMove = { duration: 300,"), "{js}");
     assert!(error("view { <p leave:fade></p> }").contains("only works inside"));
     assert!(error("view { {#if 1} <p leave:fade={hover}></p> {/if} }").contains("no `then` or trigger"));
     assert!(error("view { {#if 1} <p leave:nope></p> {/if} }").contains("unknown animation"));
@@ -113,9 +113,9 @@ fn leave_and_move() {
 
 #[test]
 fn dev_server_pages() {
-    let file = std::env::temp_dir().join(format!("ezy-dev-{}.ezy", std::process::id()));
+    let file = std::env::temp_dir().join(format!("framly-dev-{}.framly", std::process::id()));
     let get = |path| {
-        let response = ezy::dev::respond(path, &file);
+        let response = framly::dev::respond(path, &file);
         (response.status, String::from_utf8(response.body).unwrap())
     };
     std::fs::write(&file, "view { <p>one</p> }").unwrap();
@@ -199,31 +199,31 @@ fn component_errors() {
 
 #[test]
 fn components_from_other_files() {
-    let dir = std::env::temp_dir().join(format!("ezy-use-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("framly-use-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("parts")).unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
-    let build = || ezy::load::compile_file(&dir.join("app.ezy"));
+    let build = || framly::load::compile_file(&dir.join("app.framly"));
 
-    write("app.ezy", "use \"parts/a.ezy\" use \"parts/b.ezy\" view { <A /> <B /> }");
-    write("parts/a.ezy", "use \"b.ezy\" component A { view { <B /> } }");
+    write("app.framly", "use \"parts/a.framly\" use \"parts/b.framly\" view { <A /> <B /> }");
+    write("parts/a.framly", "use \"b.framly\" component A { view { <B /> } }");
     // The two use each other, and `b` is asked for twice.
-    write("parts/b.ezy", "use \"a.ezy\" component B { view { <i>hi</i> } }");
+    write("parts/b.framly", "use \"a.framly\" component B { view { <i>hi</i> } }");
     let first = build();
     assert!(first.result.unwrap().contains("createElement(\"i\")"));
 
-    write("parts/b.ezy", "component B { view { <i>{nope}</i> } }");
+    write("parts/b.framly", "component B { view { <i>{nope}</i> } }");
     let second = build();
     assert_ne!(first.version, second.version);
     let message = second.result.unwrap_err();
-    assert!(message.contains("b.ezy: line 1") && message.contains("nope"), "{message}");
+    assert!(message.contains("b.framly: line 1") && message.contains("nope"), "{message}");
 
-    write("parts/b.ezy", "view { }");
+    write("parts/b.framly", "view { }");
     assert!(build().result.unwrap_err().contains("used as a part"));
-    write("app.ezy", "use \"missing.ezy\" view { }");
+    write("app.framly", "use \"missing.framly\" view { }");
     assert!(build().result.unwrap_err().contains("there is no file"));
-    write("app.ezy", "use \"/etc/hostname\" view { }");
-    assert!(build().result.unwrap_err().contains("takes a `.ezy` file"));
-    assert!(error("use \"a.ezy\" view { }").contains("only when compiling a file"));
+    write("app.framly", "use \"/etc/hostname\" view { }");
+    assert!(build().result.unwrap_err().contains("takes a `.framly` file"));
+    assert!(error("use \"a.framly\" view { }").contains("only when compiling a file"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -277,12 +277,12 @@ fn load_and_public_files() {
     assert!(js.contains("s_n = [...s_n, s_x]"), "{js}");
     assert!(error("load a = 5 view { }").contains("address in quotes"));
 
-    let dir = std::env::temp_dir().join(format!("ezy-public-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("framly-public-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("public")).unwrap();
-    std::fs::write(dir.join("app.ezy"), "view { }").unwrap();
+    std::fs::write(dir.join("app.framly"), "view { }").unwrap();
     std::fs::write(dir.join("secret.txt"), "no").unwrap();
     std::fs::write(dir.join("public/a.json"), "[1]").unwrap();
-    let get = |path: &str| ezy::dev::respond(path, &dir.join("app.ezy"));
+    let get = |path: &str| framly::dev::respond(path, &dir.join("app.framly"));
     assert_eq!(get("/a.json").body, b"[1]");
     assert_eq!(get("/a.json").kind, "application/json");
     for path in ["/../secret.txt", "/secret.txt", "//etc/hostname", "/%2e%2e/secret.txt"] {
@@ -393,8 +393,8 @@ fn your_own_javascript() {
     assert!(js.starts_with("import * as js$0 from \"./effects.js\";\n"), "{js}");
     assert!(js.contains("\"glow\", scripts[\"glow\"], []);"), "{js}");
     assert!(js.contains("scripts[\"count\"], [\"n\"], () => "), "{js}");
-    assert!(ezy::index_html(&js).contains("type=\"module\""));
-    assert!(ezy::index_html(&compile("view { <p>x</p> }").unwrap()).contains("defer"));
+    assert!(framly::index_html(&js).contains("type=\"module\""));
+    assert!(framly::index_html(&compile("view { <p>x</p> }").unwrap()).contains("defer"));
     assert!(error("view { <p use:glow>x</p> }").contains("js \"effects.js\""));
     for bad in ["../x.js", "/x.js", "app.js", "x.ts", "a//b.js"] {
         assert!(error(&format!("js \"{bad}\" view {{ <p>x</p> }}")).contains("public"), "{bad}");
@@ -473,15 +473,15 @@ fn events_drag_and_svg() {
 #[test]
 fn first_screen_and_springs() {
     let source = "title \"A <b>\" style { p { color: red } } state n = 2 state tasks = [{t: \"<img>\", done: 1}] state bad = \"javascript:x\" view { <p animate:fade={spring}>{n + 1}</p> {#each tasks as task}<li class:done={task.done}>{task.t}</li>{/each} <a href={bad}>x</a> {#if not n} hidden {/if} }";
-    let dir = std::env::temp_dir().join(format!("ezy-prerender-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("framly-prerender-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("a.ezy"), source).unwrap();
-    let compiled = ezy::load::compile_file(&dir.join("a.ezy"));
+    std::fs::write(dir.join("a.framly"), source).unwrap();
+    let compiled = framly::load::compile_file(&dir.join("a.framly"));
     std::fs::remove_dir_all(&dir).unwrap();
     let js = compiled.result.unwrap();
-    let html = ezy::prerendered_html(&js, &compiled.page.unwrap());
+    let html = framly::prerendered_html(&js, &compiled.page.unwrap());
     assert!(html.contains("<title>A &lt;b&gt;</title>"), "{html}");
-    assert!(html.contains("<p data-ezy-wait=\"\">3</p>"), "{html}");
+    assert!(html.contains("<p data-framly-wait=\"\">3</p>"), "{html}");
     assert!(html.contains("<li class=\"done\">&lt;img&gt;</li>"), "{html}");
     assert!(html.contains("<a>x</a>") && !html.contains("hidden</body>"), "{html}");
     assert!(js.contains("linear(0, 0.39"), "{js}");

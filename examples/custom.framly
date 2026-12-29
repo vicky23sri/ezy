@@ -13,7 +13,7 @@ animation shake {
 }
 
 view {
-  <h1 animate:pop={0.5s then shake 0.4s delay 0.2s}>Ezy</h1>
+  <h1 animate:pop={0.5s then shake 0.4s delay 0.2s}>Framly</h1>
   <ul animate:stagger={0.15s}>
     <li animate:slide>One</li>
     <li animate:slide>Two</li>

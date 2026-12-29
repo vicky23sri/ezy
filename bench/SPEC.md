@@ -6,4 +6,4 @@ Each app is built three times, with the same behaviour and styling.
 - **todo**: add, tick, rename, remove; count finished; keep tasks after a refresh.
 - **dashboard**: load orders from `orders.json`; show count, total and each order; toggle paid; show loading and failure messages.
 
-Where Ezy cannot meet the spec, record it in RESULTS.md and do not fake it.
+Where Framly cannot meet the spec, record it in RESULTS.md and do not fake it.

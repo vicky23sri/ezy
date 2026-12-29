@@ -5,7 +5,7 @@ import { extname, join, normalize } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
-const folders = { ezy: "ezy/dist", react: "react/dist", next: "next/out" };
+const folders = { framly: "framly/dist", react: "react/dist", next: "next/out" };
 let port = 3101;
 for (const app of ["landing", "todo", "dashboard"]) {
   for (const [name, folder] of Object.entries(folders)) {

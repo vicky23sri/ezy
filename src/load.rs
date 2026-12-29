@@ -1,4 +1,4 @@
-//! Reads a `.ezy` file and every file it brings in with `use "path"`.
+//! Reads a `.framly` file and every file it brings in with `use "path"`.
 
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -78,8 +78,8 @@ impl Loader {
         let mut all = App::default();
         for (name, pos) in std::mem::take(&mut app.uses) {
             let fail = |message: String| self.describe(&Error::new(pos, message));
-            if !name.ends_with(".ezy") {
-                return Err(fail("`use` takes a `.ezy` file".into()));
+            if !name.ends_with(".framly") {
+                return Err(fail("`use` takes a `.framly` file".into()));
             }
             // Relative to the file that asks for it.
             let target = path.parent().unwrap_or(Path::new("")).join(&name);

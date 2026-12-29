@@ -1,4 +1,4 @@
-//! `ezy dev`: serves the app on this computer only and reloads the page when
+//! `framly dev`: serves the app on this computer only and reloads the page when
 //! a source file is saved. The page asks `/version` twice a second.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -53,7 +53,7 @@ fn handle(mut stream: TcpStream, file: &Path) -> std::io::Result<()> {
         let length = length.min(10 * 1024 * 1024);
         reader.get_mut().set_limit(length);
         std::io::copy(&mut (&mut reader).take(length), &mut std::io::sink())?;
-        let body = b"ezy dev only serves files".to_vec();
+        let body = b"framly dev only serves files".to_vec();
         Response { status: "405 Method Not Allowed", kind: "text/plain; charset=utf-8", body }
     };
     write!(

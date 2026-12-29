@@ -12,7 +12,7 @@ style {
 }
 
 view {
-  <h1>GSAP inside Ezy</h1>
+  <h1>GSAP inside Framly</h1>
   <div class="number" use:countTo={total}></div>
   <button on:click={total += 250}>Add 250</button>
   {#if floating}
