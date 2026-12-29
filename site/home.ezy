@@ -245,7 +245,7 @@ view {
             <tr><th scope="row">Changing a value</th><td>Change it: count += 1</td><td>useState and a setter function</td><td>The same as React</td></tr>
             <tr><th scope="row">Animating a removal</th><td>One word: leave:fade</td><td>Usually an animation library</td><td>The same as React</td></tr>
             <tr><th scope="row">Starting a project</th><td>One .ezy file</td><td>npm packages and a build tool</td><td>npm packages and a project layout</td></tr>
-            <tr><th scope="row">Output for a counter</th><td>About 5 KB gzipped, no packages</td><td>The React library plus your code</td><td>The React and Next.js code plus yours</td></tr>
+            <tr><th scope="row">Output for a counter</th><td>About 6 KB gzipped, no packages</td><td>The React library plus your code</td><td>The React and Next.js code plus yours</td></tr>
           </tbody>
         </table>
       </div>

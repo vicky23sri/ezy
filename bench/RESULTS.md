@@ -4,7 +4,7 @@ All nine apps are built and render in headless Chromium. Interaction checks were
 
 | App | Lines: Ezy / React | Gzipped download: Ezy / React / Next.js |
 |---|---|---|
-| landing | 16 / 22 | 6.0 / 120.8 / 176.3 KB |
+| landing | 16 / 22 | 5.9 / 120.8 / 176.3 KB |
 | todo | 23 / 42 | 6.2 / 120.9 / 176.4 KB |
 | dashboard | 21 / 28 | 6.1 / 66.6 / 136.2 KB |
 
